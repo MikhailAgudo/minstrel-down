@@ -38,7 +38,14 @@ const App = () => {
 	useEffect(() => {
 		const unsubscribe = localPlayerStateObservable?.onChange(
 			(newState: LocalPlayerState) => {
-				setLocalPlayerState(newState);
+				// The player state changes several times a second as currentTime ticks, but the song list
+				// only shows which track is playing. Skip those updates so the whole table isn't re-rendered.
+				setLocalPlayerState((previousState) =>
+					previousState.currentTrack === newState.currentTrack &&
+					previousState.playerState === newState.playerState
+						? previousState
+						: newState
+				);
 			}
 		);
 

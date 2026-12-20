@@ -15,7 +15,7 @@ import { ReactView, SOUNDSCAPES_REACT_VIEW } from "./Views/ReactView";
 import getVaultMusicFiles, {
 	getMusicFileMimeType,
 } from "src/Utils/getAllMusicFiles";
-import { LocalPlayerState } from "src/Types/Interfaces";
+import { LocalMusicFile, LocalPlayerState } from "src/Types/Interfaces";
 import { PLAYER_STATE, SOUNDSCAPE_TYPE } from "src/Types/Enums";
 import SOUNDSCAPES from "src/Soundscapes";
 import {
@@ -34,6 +34,12 @@ if (process.env.NODE_ENV === "development") {
 		() => location.reload()
 	);
 }
+
+/**
+ * How many files are read and parsed for metadata at the same time while indexing.
+ * Each file is loaded fully into memory to be parsed, so this caps peak memory use.
+ */
+const INDEX_CONCURRENCY = 4;
 
 export default class SoundscapesPlugin extends Plugin {
 	settings: SoundscapesPluginSettings;
@@ -59,6 +65,12 @@ export default class SoundscapesPlugin extends Plugin {
 	reindexTimer: NodeJS.Timeout | null = null;
 	recentTracks: number[] = [];
 	historyPosition: number = -1;
+	/**
+	 * Metadata of every music file parsed this session, keyed by vault path.
+	 * Lets re-indexes skip files that haven't changed instead of reading the whole library again.
+	 */
+	metadataCache: Map<string, LocalMusicFile> = new Map();
+	musicIndexPromise: Promise<void> | null = null;
 
 	async onload() {
 		await this.loadSettings();
@@ -66,7 +78,28 @@ export default class SoundscapesPlugin extends Plugin {
 		this.currentTrackIndex = this.settings.currentTrackIndex; // Persist the current track when closing and opening
 		this.settingsObservable = new Observable(this.settings);
 		this.localPlayerStateObservable = new Observable({});
-		this.debouncedSaveSettings = debounce(this.saveSettings, 500, true);
+		this.debouncedSaveSettings = debounce(
+			() => this.saveSettings(),
+			500,
+			true
+		);
+
+		// Seed the metadata cache with the persisted index so unchanged files aren't parsed again
+		this.settings.myMusicIndex.forEach((song) => {
+			if (song.mtime !== undefined && song.size !== undefined) {
+				this.metadataCache.set(song.fullPath, song);
+			}
+		});
+		this.registerEvent(
+			this.app.vault.on("delete", (file) =>
+				this.metadataCache.delete(file.path)
+			)
+		);
+		this.registerEvent(
+			this.app.vault.on("rename", (_file, oldPath) =>
+				this.metadataCache.delete(oldPath)
+			)
+		);
 
 		this.versionCheck();
 
@@ -148,10 +181,9 @@ export default class SoundscapesPlugin extends Plugin {
 		// Explicitly destroy the audio element to release all audio buffers
 		// and prevent memory leaks after the plugin is disabled/reloaded.
 		if (this.localPlayer) {
-			this.localPlayer.pause();
-			this.localPlayer.src = "";
-			this.localPlayer.load();
+			this.releaseAudioSource();
 		}
+		this.metadataCache.clear();
 	}
 
 	/**
@@ -207,29 +239,86 @@ export default class SoundscapesPlugin extends Plugin {
 		}
 	}
 
-	async indexVaultFolder(folderPath: string) {
+	/**
+	 * Builds the metadata index for every music file in a folder.
+	 *
+	 * Files whose size and modified time haven't changed since they were last parsed come from the cache,
+	 * so only new or changed files are read. Those are read a few at a time rather than all at once,
+	 * because each one is loaded fully into memory to be parsed.
+	 */
+	async indexVaultFolder(folderPath: string): Promise<LocalMusicFile[]> {
 		const files = getVaultMusicFiles(this.app, folderPath);
+		const songs: LocalMusicFile[] = new Array(files.length);
+		let nextFile = 0;
 
-		const musicPromises = files.map(async (file) => {
+		const worker = async () => {
+			while (nextFile < files.length) {
+				const index = nextFile++;
+				songs[index] = await this.getTrackMetadata(files[index]);
+			}
+		};
+
+		await Promise.all(
+			Array.from(
+				{ length: Math.min(INDEX_CONCURRENCY, files.length) },
+				worker
+			)
+		);
+
+		return songs;
+	}
+
+	/**
+	 * Returns the metadata of one music file, from the cache when the file hasn't changed.
+	 * A file that can't be parsed still gets an entry so one bad file doesn't break the whole index.
+	 */
+	async getTrackMetadata(file: TFile): Promise<LocalMusicFile> {
+		const cached = this.metadataCache.get(file.path);
+		if (
+			cached &&
+			cached.mtime === file.stat.mtime &&
+			cached.size === file.stat.size
+		) {
+			return cached;
+		}
+
+		let song: LocalMusicFile = {
+			fileName: file.name,
+			fullPath: file.path,
+			title: file.basename,
+			artist: undefined,
+			album: undefined,
+			duration: undefined,
+			mtime: file.stat.mtime,
+			size: file.stat.size,
+		};
+
+		try {
 			const arrayBuffer = await this.app.vault.readBinary(file);
-			const uint8Array = new Uint8Array(arrayBuffer);
 			const mimeType =
 				getMusicFileMimeType(file.extension) ?? "audio/mpeg";
-			const metadata = await parseBuffer(uint8Array, mimeType, {
-				skipCovers: true,
-			});
+			const metadata = await parseBuffer(
+				new Uint8Array(arrayBuffer),
+				mimeType,
+				{ skipCovers: true }
+			);
 
-			return {
-				fileName: file.name,
-				fullPath: file.path,
+			song = {
+				...song,
 				title: metadata.common.title || file.basename,
 				artist: metadata.common.artist,
 				album: metadata.common.album,
 				duration: metadata.format.duration,
 			};
-		});
+		} catch (error) {
+			console.warn(
+				`Soundscapes: Could not read metadata for ${file.path}`,
+				error
+			);
+		}
 
-		return await Promise.all(musicPromises);
+		this.metadataCache.set(file.path, song);
+		return song;
 	}
 
 	async indexCustomSoundscape(folderPath: string) {
@@ -242,8 +331,19 @@ export default class SoundscapesPlugin extends Plugin {
 	 * Convert those music files to a index of their music metadata.
 	 * Finally, reschedule the next reindex based on settings.
 	 */
-	async indexMusicLibrary() {
-		console.time("MusicIndex");
+	indexMusicLibrary(): Promise<void> {
+		// If an index is already running, wait for that one instead of reading the library twice
+		if (!this.musicIndexPromise) {
+			this.musicIndexPromise = this.runMusicLibraryIndex().finally(
+				() => {
+					this.musicIndexPromise = null;
+				}
+			);
+		}
+		return this.musicIndexPromise;
+	}
+
+	async runMusicLibraryIndex() {
 		const filePath = this.settings.myMusicFolderPath;
 
 		// Clear any timers if they exist
@@ -262,7 +362,13 @@ export default class SoundscapesPlugin extends Plugin {
 		new Notice("Soundscapes: Indexing local music files...");
 
 		const songs = await this.indexVaultFolder(filePath);
-		console.timeEnd("MusicIndex");
+
+		// The user may have switched to a custom playlist while indexing.
+		// Don't overwrite that playlist, and stop re-indexing My Music in the background.
+		if (this.settings.soundscape !== SOUNDSCAPE_TYPE.MY_MUSIC) {
+			return;
+		}
+
 		this.settings.myMusicIndex = songs;
 
 		new Notice(
@@ -492,13 +598,15 @@ export default class SoundscapesPlugin extends Plugin {
 	play() {
 		// If we don't currently have an audio source because we recently changed folders but now we do have an index, play the first song
 		if (
-			this.localPlayer.src === location.href &&
+			!this.localPlayer.getAttribute("src") &&
 			this.settings.myMusicIndex.length > 0
 		) {
-			this.currentTrackIndex = 0;
+			if (!this.settings.myMusicIndex[this.currentTrackIndex]) {
+				this.currentTrackIndex = 0;
+			}
 			this.onSoundscapeChange(true);
 		} else {
-			this.localPlayer.play();
+			this.playAudio();
 		}
 	}
 
@@ -674,6 +782,11 @@ export default class SoundscapesPlugin extends Plugin {
 				: 0;
 		} else {
 			this.ribbonButton.hide();
+			// Periodic re-indexing only applies to My Music
+			if (this.reindexTimer) {
+				clearTimeout(this.reindexTimer);
+				this.reindexTimer = null;
+			}
 		}
 
 		this.onSoundscapeChange();
@@ -778,11 +891,8 @@ export default class SoundscapesPlugin extends Plugin {
 		if (track) {
 			const tfile = this.app.vault.getAbstractFileByPath(track.fullPath);
 
-			this.localPlayer.pause();
-			// Explicitly release the previous audio buffer to prevent memory accumulation
-			// over long sessions (which causes static/glitches in Chromium/Electron).
-			this.localPlayer.src = "";
-			this.localPlayer.load();
+			// Release the previous track's media resources before loading the next one
+			this.releaseAudioSource();
 
 			if (tfile && tfile instanceof TFile) {
 				this.localPlayer.src = this.app.vault.getResourcePath(tfile);
@@ -792,7 +902,7 @@ export default class SoundscapesPlugin extends Plugin {
 			this.nowPlaying.setText(`${track.title} ${artist}`);
 
 			if (autoplay) {
-				this.localPlayer.play();
+				this.playAudio();
 			} else {
 				// Need to manually send this cause the state won't be set otherwise
 				this.onStateChange({ data: PLAYER_STATE.PAUSED });
@@ -800,7 +910,7 @@ export default class SoundscapesPlugin extends Plugin {
 		} else {
 			// We don't have a track (still indexing or empty index)
 			// Reset the player
-			this.localPlayer.src = "";
+			this.releaseAudioSource();
 			this.nowPlaying.setText("");
 			this.onStateChange({ data: PLAYER_STATE.PAUSED });
 		}
@@ -810,7 +920,30 @@ export default class SoundscapesPlugin extends Plugin {
 		// Keep miniplayer's soundscape selection button up to date
 		this.changeSoundscapeSelect.value = this.settings.soundscape;
 
-		this.saveSettings();
+		// Debounced so skipping through tracks doesn't rewrite data.json (which holds the whole index) every time
+		this.debouncedSaveSettings();
+	}
+
+	/**
+	 * Stops the player and drops its current source so Chromium frees the decoder and buffered audio.
+	 * Setting src to "" doesn't do this: it points the player at the page URL instead.
+	 */
+	releaseAudioSource() {
+		this.localPlayer.pause();
+		this.localPlayer.removeAttribute("src");
+		this.localPlayer.load();
+	}
+
+	/**
+	 * play() returns a promise that rejects when playback is interrupted (for example by skipping tracks quickly).
+	 * Those rejections are expected, so don't let them pile up as unhandled errors.
+	 */
+	playAudio() {
+		this.localPlayer.play().catch((error: DOMException) => {
+			if (error?.name !== "AbortError") {
+				console.warn("Soundscapes: Could not play track", error);
+			}
+		});
 	}
 
 	/******************************************************************************************************************/

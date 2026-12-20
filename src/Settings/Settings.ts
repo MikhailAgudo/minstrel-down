@@ -1,5 +1,5 @@
 import SoundscapesPlugin from "main";
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting, debounce } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
 import EditCustomSoundscapeModal from "src/EditCustomSoundscapeModal/EditCustomSoundscapeModal";
@@ -198,13 +198,30 @@ export class SoundscapesSettingsTab extends PluginSettingTab {
 			.addText((component) => {
 				component.setValue(this.plugin.settings.myMusicFolderPath);
 				new FolderSuggest(this.plugin.app, component.inputEl);
+
+				// Wait until the user stops typing before re-indexing, and don't re-render the settings tab
+				// while they type, otherwise the input loses focus after every character.
+				const reindexAfterTyping = debounce(
+					async () => {
+						if (
+							this.plugin.settings.soundscape !==
+							SOUNDSCAPE_TYPE.MY_MUSIC
+						) {
+							return;
+						}
+						this.plugin.settings.myMusicIndex = [];
+						await this.plugin.indexMusicLibrary();
+						this.plugin.currentTrackIndex = 0;
+						this.plugin.onSoundscapeChange(false);
+					},
+					1000,
+					true
+				);
+
 				component.onChange((value: string) => {
 					this.plugin.settings.myMusicFolderPath = value;
-					this.plugin.settings.myMusicIndex = [];
-					this.plugin.saveSettings();
-					this.display();
-					this.plugin.indexMusicLibrary();
-					this.plugin.onSoundscapeChange();
+					this.plugin.debouncedSaveSettings();
+					reindexAfterTyping();
 				});
 			});
 
