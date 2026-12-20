@@ -74,6 +74,8 @@ export default class Player extends Component {
 	private pendingLoad: PendingLoad | null = null;
 	/** Whether the audio is fading out to pause */
 	private pausing = false;
+	/** Set once the plugin unloads: nothing may start playing after that */
+	private unloaded = false;
 
 	constructor(options: PlayerOptions) {
 		super();
@@ -105,9 +107,17 @@ export default class Player extends Component {
 		this.registerDomEvent(this.audio, "durationchange", () => {
 			this.status.set({ ...this.status.get(), duration: this.duration });
 		});
+		// A single-track ambience loops; once more tracks are added, it should move on to them instead
+		this.register(
+			this.options.library.tracks.subscribe(() => this.updateLoop())
+		);
 	}
 
 	onunload() {
+		this.unloaded = true;
+		// A track waiting for the previous one to fade out must not start once the fade is cancelled
+		this.pendingLoad = null;
+		this.loadCount++;
 		this.fader.cancel();
 		// Release the audio buffers so nothing lingers after the plugin is disabled or reloaded
 		this.releaseAudioSource();
@@ -340,6 +350,9 @@ export default class Player extends Component {
 		trackPath: string | undefined,
 		{ autoplay, fadeIn = true }: LoadOptions
 	) {
+		if (this.unloaded) {
+			return;
+		}
 		const load: PendingLoad = { id: ++this.loadCount, autoplay };
 		const wasAudible =
 			Boolean(this.audio.getAttribute("src")) &&
@@ -381,8 +394,7 @@ export default class Player extends Component {
 				return;
 			}
 		}
-		this.audio.loop =
-			Boolean(this.options.loopSingleTrack) && this.trackPaths.length === 1;
+		this.updateLoop();
 
 		this.publishStatus(PLAYER_STATE.PAUSED);
 		if (track && load.autoplay) {
@@ -390,6 +402,11 @@ export default class Player extends Component {
 		} else {
 			this.audio.volume = this.targetVolume;
 		}
+	}
+
+	private updateLoop() {
+		this.audio.loop =
+			Boolean(this.options.loopSingleTrack) && this.trackPaths.length === 1;
 	}
 
 	/**
@@ -483,6 +500,9 @@ export default class Player extends Component {
 	 * Those rejections are expected, so don't let them pile up as unhandled errors.
 	 */
 	private playAudio() {
+		if (this.unloaded) {
+			return;
+		}
 		this.audio.play().catch((error: DOMException) => {
 			if (error?.name !== "AbortError") {
 				console.warn("Minstrel: Could not play track", error);

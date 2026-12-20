@@ -8,6 +8,7 @@ import {
 	createPlaylist,
 	getFallbackPlaylistId,
 	getPlayablePlaylists,
+	hasFolders,
 } from "src/Playlists";
 import { MAX_FADE_DURATION } from "src/Settings/settingsData";
 import { Playlist } from "src/Types/Interfaces";
@@ -70,7 +71,8 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				.setDesc(describePlaylist(playlist))
 				.addButton((component) => {
 					component.setButtonText("Play");
-					component.setDisabled(isPlaying);
+					// A playlist without folders (from an older version) has nothing to play until edited
+					component.setDisabled(isPlaying || !hasFolders(playlist));
 					component.onClick(async () => {
 						await this.plugin.changePlaylist(playlist.id);
 						this.display();
@@ -163,7 +165,8 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					duration === 0 ? "Off" : `${(duration / 1000).toFixed(1)} s`,
 				onChange: (duration) => {
 					settings.fadeDuration = duration;
-					this.plugin.saveSettings();
+					// Dragging the slider changes it many times a second
+					this.plugin.requestSaveSettings();
 				},
 			}
 		);

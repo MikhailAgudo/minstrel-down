@@ -59,15 +59,17 @@ const Search = () => {
 		if (results.length === 0) {
 			return;
 		}
+		// The results can shrink without the query changing, when the playlist is re-indexed
+		const current = Math.min(selectedIndex, results.length - 1);
 		switch (event.key) {
 			case "ArrowUp":
-				setSelectedIndex(Math.max(selectedIndex - 1, 0));
+				setSelectedIndex(Math.max(current - 1, 0));
 				break;
 			case "ArrowDown":
-				setSelectedIndex(Math.min(selectedIndex + 1, results.length - 1));
+				setSelectedIndex(Math.min(current + 1, results.length - 1));
 				break;
 			case "Enter":
-				plugin.player.playTrack(results[selectedIndex].fullPath);
+				plugin.player.playTrack(results[current].fullPath);
 				break;
 		}
 	};

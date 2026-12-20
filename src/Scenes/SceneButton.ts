@@ -1,6 +1,6 @@
 import { MarkdownRenderChild, setIcon } from "obsidian";
 import type MinstrelPlugin from "main";
-import { findPlaylistByName } from "src/Playlists";
+import { findPlayablePlaylistByName } from "src/Playlists";
 import {
 	describeMissingPlaylists,
 	describeScene,
@@ -41,11 +41,12 @@ export default class SceneButton extends MarkdownRenderChild {
 
 		const update = () => {
 			const { settings } = this.plugin;
+			// The same lookup as playScene(), so a playlist without folders is reported here too
 			const playlist = scene.playlist
-				? findPlaylistByName(settings, scene.playlist)
+				? findPlayablePlaylistByName(settings, scene.playlist)
 				: undefined;
 			const ambience = scene.ambience
-				? findPlaylistByName(settings, scene.ambience)
+				? findPlayablePlaylistByName(settings, scene.ambience)
 				: undefined;
 
 			const missing = [

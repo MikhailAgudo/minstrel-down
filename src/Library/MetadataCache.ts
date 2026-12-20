@@ -39,7 +39,8 @@ export default class MetadataCache {
 			const songs: LocalMusicFile[] = JSON.parse(
 				await adapter.read(this.cacheFilePath)
 			);
-			this.seed(songs);
+			// Already on disk: no need to write it back
+			this.add(songs);
 			return true;
 		} catch (error) {
 			console.warn("Minstrel: Could not read the metadata cache", error);
@@ -51,21 +52,31 @@ export default class MetadataCache {
 	 * Adds already parsed songs, for example the index older versions kept in data.json.
 	 */
 	seed(songs: LocalMusicFile[]) {
+		this.add(songs);
+		this.requestSave();
+	}
+
+	private add(songs: LocalMusicFile[]) {
 		songs.forEach((song) => {
 			if (song.mtime !== undefined && song.size !== undefined) {
 				this.entries.set(song.fullPath, song);
 			}
 		});
-		this.requestSave();
 	}
 
 	/**
 	 * Writes the cache file, dropping entries for files that no longer exist.
 	 */
 	async save() {
-		for (const path of this.entries.keys()) {
-			if (!(this.app.vault.getAbstractFileByPath(path) instanceof TFile)) {
-				this.entries.delete(path);
+		// While Obsidian starts, the vault may not know every file yet: dropping entries then would empty the
+		// cache, and every song would be parsed again
+		if (this.app.workspace.layoutReady) {
+			for (const path of this.entries.keys()) {
+				if (
+					!(this.app.vault.getAbstractFileByPath(path) instanceof TFile)
+				) {
+					this.entries.delete(path);
+				}
 			}
 		}
 
