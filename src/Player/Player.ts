@@ -32,6 +32,16 @@ export interface PlayerOptions {
 	noticeSuffix?: string;
 }
 
+interface LoadOptions {
+	/** Start playing once loaded */
+	autoplay: boolean;
+	/**
+	 * Fade the new track in (when fading is on). Defaults to true. Not wanted when one track simply follows
+	 * another at the end of a song.
+	 */
+	fadeIn?: boolean;
+}
+
 /** A track being loaded, possibly waiting for the previous one to fade out */
 interface PendingLoad {
 	id: number;
@@ -82,7 +92,7 @@ export default class Player extends Component {
 			this.publishStatus(PLAYER_STATE.PAUSED)
 		);
 		this.registerDomEvent(this.audio, "ended", () =>
-			this.loadTrack(this.nextTrackPath(), true, false)
+			this.loadTrack(this.nextTrackPath(), { autoplay: true, fadeIn: false })
 		);
 		this.registerDomEvent(this.audio, "playing", () => {
 			this.consecutiveErrors = 0;
@@ -93,11 +103,7 @@ export default class Player extends Component {
 		);
 		// The tag duration can be missing or wrong, so publish the real one once the file is loaded
 		this.registerDomEvent(this.audio, "durationchange", () => {
-			const duration = this.audio.duration;
-			this.status.set({
-				...this.status.get(),
-				duration: Number.isFinite(duration) ? duration : undefined,
-			});
+			this.status.set({ ...this.status.get(), duration: this.duration });
 		});
 	}
 
@@ -152,15 +158,17 @@ export default class Player extends Component {
 		return Math.max(this.options.getFadeDuration(), 0);
 	}
 
+	private get noticeSuffix(): string {
+		return this.options.noticeSuffix ?? "";
+	}
+
 	/**
 	 * Start the playlist from its first track, or a random one when shuffling.
 	 */
 	startPlaylist(autoplay: boolean) {
-		this.loadTrack(
-			this.queue.first(this.trackPaths, this.shuffle),
+		this.loadTrack(this.queue.first(this.trackPaths, this.shuffle), {
 			autoplay,
-			true
-		);
+		});
 	}
 
 	/**
@@ -170,7 +178,7 @@ export default class Player extends Component {
 		if (trackPath && this.trackPaths.includes(trackPath)) {
 			this.queue.reset();
 			this.queue.recordPlayed(trackPath);
-			this.loadTrack(trackPath, autoplay, true);
+			this.loadTrack(trackPath, { autoplay });
 		} else {
 			this.startPlaylist(autoplay);
 		}
@@ -187,7 +195,7 @@ export default class Player extends Component {
 		if (!this.audio.getAttribute("src")) {
 			// Nothing loaded yet, for example after switching folders
 			if (this.currentTrack) {
-				this.loadTrack(this.currentPath, true, true);
+				this.loadTrack(this.currentPath, { autoplay: true });
 			} else {
 				this.startPlaylist(true);
 			}
@@ -261,7 +269,7 @@ export default class Player extends Component {
 	}
 
 	next() {
-		this.loadTrack(this.nextTrackPath(), true, true);
+		this.loadTrack(this.nextTrackPath(), { autoplay: true });
 	}
 
 	previous() {
@@ -275,7 +283,7 @@ export default class Player extends Component {
 			this.next();
 			return;
 		}
-		this.loadTrack(previous, true, true);
+		this.loadTrack(previous, { autoplay: true });
 	}
 
 	/**
@@ -286,7 +294,7 @@ export default class Player extends Component {
 			return;
 		}
 		this.queue.recordPlayed(trackPath);
-		this.loadTrack(trackPath, true, true);
+		this.loadTrack(trackPath, { autoplay: true });
 	}
 
 	/**
@@ -304,9 +312,7 @@ export default class Player extends Component {
 	 * Uses the duration reported by the audio element, falling back to the duration from the file's tags.
 	 */
 	seekToFraction(fraction: number) {
-		const duration = Number.isFinite(this.audio.duration)
-			? this.audio.duration
-			: this.currentTrack?.duration;
+		const duration = this.duration ?? this.currentTrack?.duration;
 		if (!duration) {
 			return;
 		}
@@ -329,13 +335,10 @@ export default class Player extends Component {
 	/**
 	 * Load a track (or nothing) into the audio element, and start playing it if asked.
 	 * When something is playing, it fades out first, and the new track fades in.
-	 *
-	 * @param fadeIn whether to fade the new track in. Not wanted when one track simply follows another.
 	 */
 	private async loadTrack(
 		trackPath: string | undefined,
-		autoplay: boolean,
-		fadeIn: boolean
+		{ autoplay, fadeIn = true }: LoadOptions
 	) {
 		const load: PendingLoad = { id: ++this.loadCount, autoplay };
 		const wasAudible =
@@ -452,7 +455,7 @@ export default class Player extends Component {
 		if (this.consecutiveErrors >= maxErrors) {
 			this.consecutiveErrors = 0;
 			new Notice(
-				`Minstrel: Stopped playback${this.options.noticeSuffix ?? ""} because several tracks in a row could not be played.`
+				`Minstrel: Stopped playback${this.noticeSuffix} because several tracks in a row could not be played.`
 			);
 			this.releaseAudioSource();
 			this.publishStatus(PLAYER_STATE.PAUSED);
@@ -460,7 +463,7 @@ export default class Player extends Component {
 		}
 
 		new Notice(
-			`Minstrel: Skipped "${track?.title ?? track?.fileName}" because it could not be played${this.options.noticeSuffix ?? ""}.`
+			`Minstrel: Skipped "${track?.title ?? track?.fileName}" because it could not be played${this.noticeSuffix}.`
 		);
 		this.next();
 	}
