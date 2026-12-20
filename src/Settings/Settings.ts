@@ -19,10 +19,12 @@ export interface SoundscapesPluginSettings {
 	reindexFrequency: string;
 	myMusicShuffle: boolean;
 	currentTrackIndex: number;
+	/** Path of the current track. Used to restore it, since its position in the index changes as files are added or removed. */
+	currentTrackPath?: string;
 }
 
 export const DEFAULT_SETTINGS: SoundscapesPluginSettings = {
-	soundscape: "lofi",
+	soundscape: SOUNDSCAPE_TYPE.MY_MUSIC,
 	volume: 25,
 	autoplay: false,
 	scrollSongTitle: false,
@@ -142,19 +144,21 @@ export class SoundscapesSettingsTab extends PluginSettingTab {
 										index,
 										1
 									);
+									this.plugin.populateChangeSoundscapeButton();
 
 									if (
 										this.plugin.settings.soundscape ===
 										`${SOUNDSCAPE_TYPE.CUSTOM}_${customSoundscape.id}`
 									) {
-										this.plugin.settings.soundscape =
-											"lofi";
-										this.plugin.onSoundscapeChange();
+										// Switch to another playlist, but don't start playing it unasked
+										this.plugin.changeSoundscape(
+											this.plugin.getFallbackSoundscape(),
+											false
+										);
 									}
 
 									this.plugin.saveSettings();
 									this.display();
-									this.plugin.populateChangeSoundscapeButton();
 								},
 								"Remove custom soundscape",
 								`This will remove your custom soundscape "${customSoundscape.name}". Are you sure?`,

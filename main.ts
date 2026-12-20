@@ -2,7 +2,6 @@ import {
 	Plugin,
 	debounce,
 	setIcon,
-	requestUrl,
 	Notice,
 	WorkspaceLeaf,
 	TFile,
@@ -41,6 +40,11 @@ if (process.env.NODE_ENV === "development") {
  */
 const INDEX_CONCURRENCY = 4;
 
+/**
+ * How many tracks in a row may fail to play before the player stops instead of skipping again.
+ */
+const MAX_CONSECUTIVE_PLAYBACK_ERRORS = 5;
+
 export default class SoundscapesPlugin extends Plugin {
 	settings: SoundscapesPluginSettings;
 	settingsObservable: Observable;
@@ -70,12 +74,21 @@ export default class SoundscapesPlugin extends Plugin {
 	 * Lets re-indexes skip files that haven't changed instead of reading the whole library again.
 	 */
 	metadataCache: Map<string, LocalMusicFile> = new Map();
+	consecutivePlaybackErrors: number = 0;
 	musicIndexPromise: Promise<void> | null = null;
 
 	async onload() {
 		await this.loadSettings();
 
-		this.currentTrackIndex = this.settings.currentTrackIndex; // Persist the current track when closing and opening
+		// Fall back to a playlist that exists if the saved one was removed (or is an old Soundscapes preset)
+		if (!this.isValidSoundscape(this.settings.soundscape)) {
+			this.settings.soundscape = this.getFallbackSoundscape();
+		}
+
+		// Persist the current track when closing and opening. Prefer the saved path, since the index position
+		// changes whenever files are added or removed.
+		this.currentTrackIndex = this.settings.currentTrackIndex;
+		this.restoreCurrentTrack(this.settings.currentTrackPath);
 		this.settingsObservable = new Observable(this.settings);
 		this.localPlayerStateObservable = new Observable({});
 		this.debouncedSaveSettings = debounce(
@@ -100,8 +113,6 @@ export default class SoundscapesPlugin extends Plugin {
 				this.metadataCache.delete(oldPath)
 			)
 		);
-
-		this.versionCheck();
 
 		this.statusBarItem = this.addStatusBarItem();
 		this.statusBarItem.addClass("soundscapesroot");
@@ -136,6 +147,11 @@ export default class SoundscapesPlugin extends Plugin {
 			// Delay this so startup isn't impacted
 			setTimeout(() => {
 				this.indexMusicLibrary();
+			}, 1000);
+		} else if (this.isCustomSoundscape(this.settings.soundscape)) {
+			// Pick up files added to or removed from the playlist folder since the last session
+			setTimeout(() => {
+				this.refreshCustomPlaylist();
 			}, 1000);
 		}
 
@@ -198,46 +214,100 @@ export default class SoundscapesPlugin extends Plugin {
 		);
 	}
 
+	isCustomSoundscape(soundscape: string) {
+		return soundscape.startsWith(`${SOUNDSCAPE_TYPE.CUSTOM}_`);
+	}
+
+	/**
+	 * Whether a soundscape id still points at something the player can play:
+	 * My Music, or a custom playlist that exists and has a folder.
+	 */
+	isValidSoundscape(soundscape: string) {
+		if (soundscape === SOUNDSCAPE_TYPE.MY_MUSIC) {
+			return true;
+		}
+		return this.settings.customSoundscapes.some(
+			(customSoundscape) =>
+				customSoundscape.folder &&
+				soundscape === `${SOUNDSCAPE_TYPE.CUSTOM}_${customSoundscape.id}`
+		);
+	}
+
+	/**
+	 * The soundscape to switch to when the current one is gone: the first custom playlist, otherwise My Music.
+	 */
+	getFallbackSoundscape() {
+		const firstCustomSoundscape = this.settings.customSoundscapes.find(
+			(customSoundscape) => customSoundscape.folder
+		);
+		return firstCustomSoundscape
+			? `${SOUNDSCAPE_TYPE.CUSTOM}_${firstCustomSoundscape.id}`
+			: SOUNDSCAPE_TYPE.MY_MUSIC;
+	}
+
+	/**
+	 * Points currentTrackIndex at the track with the given path, if it's in the current index.
+	 * Otherwise keeps the current index, or resets it to 0 when it's out of range.
+	 */
+	restoreCurrentTrack(trackPath: string | undefined) {
+		const index = trackPath
+			? this.settings.myMusicIndex.findIndex(
+					(song) => song.fullPath === trackPath
+			  )
+			: -1;
+
+		if (index !== -1) {
+			this.currentTrackIndex = index;
+		} else if (!this.settings.myMusicIndex[this.currentTrackIndex]) {
+			this.currentTrackIndex = 0;
+		}
+	}
+
+	/**
+	 * Replaces the playing index with a freshly built one while keeping the current track selected.
+	 * Shuffle history stores positions in the index, so it's reset when the order of songs changed.
+	 */
+	replaceTrackIndex(songs: LocalMusicFile[]) {
+		const currentTrackPath =
+			this.settings.myMusicIndex[this.currentTrackIndex]?.fullPath;
+		const oldIndex = this.settings.myMusicIndex;
+		const orderChanged =
+			oldIndex.length !== songs.length ||
+			oldIndex.some((song, index) => song.fullPath !== songs[index].fullPath);
+
+		this.settings.myMusicIndex = songs;
+		this.restoreCurrentTrack(currentTrackPath);
+
+		if (orderChanged) {
+			this.recentTracks = [];
+			this.historyPosition = -1;
+		}
+	}
+
+	/**
+	 * Re-index the selected custom playlist's folder without interrupting the track that's playing.
+	 */
+	async refreshCustomPlaylist() {
+		const soundscape = this.settings.soundscape;
+		const customSoundscape = this.getCurrentCustomSoundscape();
+		if (!customSoundscape || !customSoundscape.folder) {
+			return;
+		}
+
+		const songs = await this.indexCustomSoundscape(customSoundscape.folder);
+
+		// The user may have switched playlists while indexing
+		if (this.settings.soundscape !== soundscape) {
+			return;
+		}
+
+		this.replaceTrackIndex(songs);
+		this.saveSettings();
+	}
+
 	/******************************************************************************************************************/
 	//#region Startup
 	/******************************************************************************************************************/
-
-	/**
-	 * Check the local plugin version against github. If there is a new version, notify the user.
-	 */
-	async versionCheck() {
-		const localVersion = process.env.PLUGIN_VERSION;
-		const stableVersion = await requestUrl(
-			"https://raw.githubusercontent.com/andrewmcgivery/obsidian-soundscapes/main/package.json"
-		).then(async (res) => {
-			if (res.status === 200) {
-				const response = await res.json;
-				return response.version;
-			}
-		});
-		const betaVersion = await requestUrl(
-			"https://raw.githubusercontent.com/andrewmcgivery/obsidian-soundscapes/beta/package.json"
-		).then(async (res) => {
-			if (res.status === 200) {
-				const response = await res.json;
-				return response.version;
-			}
-		});
-
-		if (localVersion?.indexOf("beta") !== -1) {
-			if (localVersion !== betaVersion) {
-				new Notice(
-					"There is a beta update available for the Soundscapes plugin. Please update to to the latest version to get the latest features!",
-					0
-				);
-			}
-		} else if (localVersion !== stableVersion) {
-			new Notice(
-				"There is an update available for the Soundscapes plugin. Please update to to the latest version to get the latest features!",
-				0
-			);
-		}
-	}
 
 	/**
 	 * Builds the metadata index for every music file in a folder.
@@ -369,7 +439,7 @@ export default class SoundscapesPlugin extends Plugin {
 			return;
 		}
 
-		this.settings.myMusicIndex = songs;
+		this.replaceTrackIndex(songs);
 
 		new Notice(
 			`Soundscapes: Indexing complete. ${songs.length} songs were indexed.`
@@ -453,6 +523,22 @@ export default class SoundscapesPlugin extends Plugin {
 				currentTime: this.localPlayer.currentTime,
 			});
 		});
+
+		// The tag duration can be missing or wrong, so publish the real one once the file is loaded
+		this.localPlayer.addEventListener("durationchange", () => {
+			const duration = this.localPlayer.duration;
+			this.updateLocalPlayerState({
+				duration: Number.isFinite(duration) ? duration : undefined,
+			});
+		});
+
+		this.localPlayer.addEventListener("playing", () => {
+			this.consecutivePlaybackErrors = 0;
+		});
+
+		this.localPlayer.addEventListener("error", () =>
+			this.onPlaybackError()
+		);
 
 		// Call onPlayerReady immediately
 		this.onPlayerReady();
@@ -605,6 +691,9 @@ export default class SoundscapesPlugin extends Plugin {
 				this.currentTrackIndex = 0;
 			}
 			this.onSoundscapeChange(true);
+		} else if (this.localPlayer.error) {
+			// The loaded track failed to load while paused
+			this.skipUnplayableTrack();
 		} else {
 			this.playAudio();
 		}
@@ -711,13 +800,77 @@ export default class SoundscapesPlugin extends Plugin {
 	}
 
 	/**
-	 * Changes the currently playing song when in My Music mode
-	 * @param fileName
+	 * Seek to a fraction (0 to 1) of the current track.
+	 * Uses the duration reported by the audio element, falling back to the duration from the file's tags.
 	 */
-	changeMyMusicTrack(fileName: string) {
-		this.currentTrackIndex = this.settings.myMusicIndex.findIndex(
-			(song) => song.fileName === fileName
+	seekToFraction(fraction: number) {
+		const duration = Number.isFinite(this.localPlayer.duration)
+			? this.localPlayer.duration
+			: this.settings.myMusicIndex[this.currentTrackIndex]?.duration;
+		if (!duration) {
+			return;
+		}
+		this.seek(Math.min(Math.max(fraction, 0), 1) * duration);
+	}
+
+	/**
+	 * The audio element failed to load or decode the current track (for example a corrupt or unsupported file).
+	 */
+	onPlaybackError() {
+		// Errors from releasing the source (no src attribute) aren't real failures.
+		// If the track was only loaded and not playing (for example at startup without autoplay),
+		// leave it: play() skips it once the user presses play.
+		if (!this.localPlayer.getAttribute("src") || this.localPlayer.paused) {
+			return;
+		}
+		this.skipUnplayableTrack();
+	}
+
+	/**
+	 * Skip a track that can't be played (missing, moved, or unsupported file),
+	 * unless several tracks in a row have failed, which would otherwise loop forever.
+	 */
+	skipUnplayableTrack() {
+		const track = this.settings.myMusicIndex[this.currentTrackIndex];
+		console.warn(
+			`Soundscapes: Could not play ${track?.fullPath}`,
+			this.localPlayer.error
 		);
+
+		this.consecutivePlaybackErrors++;
+		const maxErrors = Math.min(
+			this.settings.myMusicIndex.length,
+			MAX_CONSECUTIVE_PLAYBACK_ERRORS
+		);
+
+		if (this.consecutivePlaybackErrors >= maxErrors) {
+			this.consecutivePlaybackErrors = 0;
+			new Notice(
+				"Soundscapes: Stopped playback because several tracks in a row could not be played."
+			);
+			this.releaseAudioSource();
+			this.onStateChange({ data: PLAYER_STATE.PAUSED });
+			return;
+		}
+
+		new Notice(
+			`Soundscapes: Skipped "${track?.title ?? track?.fileName}" because it could not be played.`
+		);
+		this.next();
+	}
+
+	/**
+	 * Changes the currently playing song when in My Music mode
+	 * @param fullPath the track's vault path. File names alone aren't unique across subfolders.
+	 */
+	changeMyMusicTrack(fullPath: string) {
+		const index = this.settings.myMusicIndex.findIndex(
+			(song) => song.fullPath === fullPath
+		);
+		if (index === -1) {
+			return;
+		}
+		this.currentTrackIndex = index;
 		this.onSoundscapeChange();
 	}
 
@@ -752,8 +905,9 @@ export default class SoundscapesPlugin extends Plugin {
 	/**
 	 * Changes the currently playing soundscape and triggers other downstream side effects
 	 * @param soundscape
+	 * @param autoplay whether to start playing the new soundscape right away
 	 */
-	async changeSoundscape(soundscape: string) {
+	async changeSoundscape(soundscape: string, autoplay = true) {
 		this.settings.soundscape = soundscape;
 		this.recentTracks = [];
 		this.historyPosition = -1;
@@ -789,7 +943,7 @@ export default class SoundscapesPlugin extends Plugin {
 			}
 		}
 
-		this.onSoundscapeChange();
+		this.onSoundscapeChange(autoplay);
 		this.saveSettings();
 	}
 
@@ -894,12 +1048,16 @@ export default class SoundscapesPlugin extends Plugin {
 			// Release the previous track's media resources before loading the next one
 			this.releaseAudioSource();
 
-			if (tfile && tfile instanceof TFile) {
-				this.localPlayer.src = this.app.vault.getResourcePath(tfile);
-			}
-
 			const artist = track.artist ? `- ${track.artist}` : "";
 			this.nowPlaying.setText(`${track.title} ${artist}`);
+
+			if (tfile && tfile instanceof TFile) {
+				this.localPlayer.src = this.app.vault.getResourcePath(tfile);
+			} else if (autoplay) {
+				// The file was moved or deleted since the playlist was indexed
+				this.skipUnplayableTrack();
+				return;
+			}
 
 			if (autoplay) {
 				this.playAudio();
@@ -968,6 +1126,8 @@ export default class SoundscapesPlugin extends Plugin {
 	async saveSettings() {
 		// Persist the current track index
 		this.settings.currentTrackIndex = this.currentTrackIndex;
+		this.settings.currentTrackPath =
+			this.settings.myMusicIndex[this.currentTrackIndex]?.fullPath;
 
 		this.settingsObservable.setValue(this.settings);
 		await this.saveData(this.settings);

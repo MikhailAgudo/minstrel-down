@@ -73,19 +73,19 @@ const App = () => {
 							<tr
 								key={song.fullPath}
 								onDoubleClick={() =>
-									plugin?.changeMyMusicTrack(song.fileName)
+									plugin?.changeMyMusicTrack(song.fullPath)
 								}
 							>
 								<td>
-									{localPlayerState.currentTrack?.fileName ===
-										song.fileName &&
+									{localPlayerState.currentTrack?.fullPath ===
+										song.fullPath &&
 										localPlayerState.playerState ===
 											PLAYER_STATE.PLAYING && (
 											<Icon name="volume-2" />
 										)}
 
-									{localPlayerState.currentTrack?.fileName ===
-										song.fileName &&
+									{localPlayerState.currentTrack?.fullPath ===
+										song.fullPath &&
 										localPlayerState.playerState ===
 											PLAYER_STATE.PAUSED && (
 											<Icon name="volume" />
