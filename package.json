@@ -6,6 +6,8 @@
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc --noEmit && node esbuild.config.mjs production",
+		"deploy": "npm run build && node scripts/deploy.mjs",
+		"reploy": "npm run deploy",
 		"lint": "eslint . --ext .ts,.tsx",
 		"test": "vitest run",
 		"version": "node version-bump.mjs && git add manifest.json versions.json"

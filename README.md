@@ -21,8 +21,8 @@ Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-s
 
 Minstrel isn't in the community plugin list yet. To install it by hand:
 
-1. Download `main.js`, `manifest.json` and `styles.css` from the latest release, or build them yourself (see below).
-2. Put them in a folder named `minstrel` inside your vault's `.obsidian/plugins/` folder.
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest release, or build them yourself with `npm run deploy` (see below).
+2. Put them in a folder (for example `minstrel-down`) inside your vault's `.obsidian/plugins/` folder.
 3. In Obsidian, open **Settings → Community plugins** and turn on Minstrel.
 
 Minstrel needs Obsidian 1.4.10 or later. It's built mainly for desktop. It should also load on mobile, where it's controlled through commands, note buttons and the song list (mobile has no status bar), but it hasn't been tested there yet.
@@ -74,12 +74,13 @@ Song titles, artists and albums come from the files' tags, and fall back to the 
 ```bash
 npm install
 npm run dev     # builds into obsidian-minstrel/ and rebuilds on changes
-npm run build   # type checks and builds into dist/
+npm run build   # type checks and builds main.js, manifest.json and styles.css into dist/
+npm run deploy  # builds, then puts the complete plugin in dist/minstrel-down/ (npm run reploy does the same)
 npm test        # unit tests (Vitest)
 npm run lint    # ESLint
 ```
 
-To try a development build, point `outdir` in `esbuild.config.mjs` at `<your vault>/.obsidian/plugins/minstrel/`, or copy the files from `obsidian-minstrel/` there.
+To install your build, copy `dist/minstrel-down/` into `<your vault>/.obsidian/plugins/` and reload Obsidian. To try a development build, point `outdir` in `esbuild.config.mjs` at `<your vault>/.obsidian/plugins/minstrel/`, or copy the files from `obsidian-minstrel/` there.
 
 How the code is organized:
 
