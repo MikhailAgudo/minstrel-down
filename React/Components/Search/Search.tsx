@@ -1,13 +1,11 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
-import { useObsidianPluginContext } from "../../Context/ObsidianPluginContext";
 import Icon from "../Icon/Icon";
-import { SoundscapesPluginSettings } from "src/Settings/Settings";
+import usePlugin from "../../Hooks/usePlugin";
+import useStore from "../../Hooks/useStore";
 
 const Search = () => {
-	const { settingsObservable, plugin } = useObsidianPluginContext();
-	const [settings, setSettings] = useState<SoundscapesPluginSettings>(
-		settingsObservable?.getValue()
-	);
+	const plugin = usePlugin();
+	const tracks = useStore(plugin.library.tracks);
 	const [query, setQuery] = useState("");
 	const [selectedResultIndex, setSelectedResultIndex] = useState(0);
 	const resultsDiv = useRef<HTMLDivElement>(null);
@@ -16,7 +14,7 @@ const Search = () => {
 		() =>
 			query.trim().length === 0
 				? []
-				: settings.myMusicIndex
+				: tracks
 						.filter(
 							(song) =>
 								(song.title &&
@@ -36,7 +34,7 @@ const Search = () => {
 									.indexOf(query.toLowerCase()) > -1
 						)
 						.slice(0, 20),
-		[settings.myMusicIndex, query]
+		[tracks, query]
 	);
 
 	/**
@@ -46,33 +44,18 @@ const Search = () => {
 		setSelectedResultIndex(0);
 	}, [query, setSelectedResultIndex]);
 
-	/**
-	 * Subscribe to settings from Obsidian
-	 */
-	useEffect(() => {
-		const unsubscribe = settingsObservable?.onChange(
-			(newSettings: SoundscapesPluginSettings) => {
-				setSettings(newSettings);
-			}
-		);
-
-		return () => {
-			unsubscribe?.();
-		};
-	}, [setSettings]);
-
 	return (
-		<div className="soundscapesmymusic-right-search">
+		<div className="minstrel-mymusic-right-search">
 			<Icon name="search" />
 			<input
 				type="text"
-				className="soundscapesmymusic-right-search-input"
+				className="minstrel-mymusic-right-search-input"
 				placeholder="Search"
 				value={query}
 				onChange={(e) => setQuery(e.target.value)}
 				onFocus={(e) => {
 					e.target.addClass(
-						"soundscapesmymusic-right-search--active"
+						"minstrel-mymusic-right-search--active"
 					);
 				}}
 				onBlur={(e) => {
@@ -80,7 +63,7 @@ const Search = () => {
 					setTimeout(
 						() =>
 							e.target.removeClass(
-								"soundscapesmymusic-right-search--active"
+								"minstrel-mymusic-right-search--active"
 							),
 						100
 					);
@@ -128,7 +111,7 @@ const Search = () => {
 								}
 								break;
 							case "Enter":
-								plugin?.changeMyMusicTrack(
+								plugin.player.playTrack(
 									searchResult[selectedResultIndex].fullPath
 								);
 								break;
@@ -137,34 +120,34 @@ const Search = () => {
 				}}
 			/>
 			<div
-				className="soundscapesmymusic-right-search-results"
+				className="minstrel-mymusic-right-search-results"
 				ref={resultsDiv}
 			>
 				{query.trim() !== "" && searchResult.length === 0 && (
-					<div className="soundscapesmymusic-right-search-results-message">
+					<div className="minstrel-mymusic-right-search-results-message">
 						No results found
 					</div>
 				)}
 				{query.trim() === "" && (
-					<div className="soundscapesmymusic-right-search-results-message">
+					<div className="minstrel-mymusic-right-search-results-message">
 						Start typing for results...
 					</div>
 				)}
 				{searchResult.map((song, index) => (
 					<div
 						key={song.fullPath}
-						className={`soundscapesmymusic-right-search-results-result ${
+						className={`minstrel-mymusic-right-search-results-result ${
 							selectedResultIndex === index &&
-							"soundscapesmymusic-right-search-results-result--selected"
+							"minstrel-mymusic-right-search-results-result--selected"
 						}`}
 						onClick={() =>
-							plugin?.changeMyMusicTrack(song.fullPath)
+							plugin.player.playTrack(song.fullPath)
 						}
 					>
-						<div className="soundscapesmymusic-right-search-results-result-line1">
+						<div className="minstrel-mymusic-right-search-results-result-line1">
 							{song.title}
 						</div>
-						<div className="soundscapesmymusic-right-search-results-result-line2">
+						<div className="minstrel-mymusic-right-search-results-result-line2">
 							{song.artist}
 						</div>
 					</div>

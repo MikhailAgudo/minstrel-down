@@ -1,78 +1,68 @@
 # Minstrel
 
-Minstrel is a plugin for Obsidian.MD that adds a music/ambience player to the status bar. This is a fork of Obsidian Soundscapes (credit to Andrew McGivery), with a different philosophy.
+Minstrel is an [Obsidian](https://obsidian.md) plugin that plays music files stored in your vault. Each playlist is a folder, and you can switch playlists from the status bar while you write. It was made to set the mood during tabletop RPG sessions: switch from tavern music to battle music without leaving your notes.
 
-- Instead of online-based music, Minstrel is focused on local .mp3 files within the vault.
-- Besides switching playlists, there's also an ambience player separate from playlists; the purpose is mainly for playing tabletop RPGs. If you want to play sounds of people in a market while having bard music, you can do that with Minstrel.
+Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-soundscapes) by Andrew McGivery. Instead of streaming from YouTube, it plays local files from your vault.
 
-Overall the true purpose of Minstrel is to aid in tabletop RPGs where both music and ambience soundtracks can be played at the same time, and customized depending on whatever situation you want.
+## Features
 
-## How to Install
+- **Playlists from folders.** Each playlist plays the music files in a folder, including its subfolders. Supported formats are MP3, FLAC and OGG.
+- **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs, and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
+- **Status bar player.** Play, pause, skip, switch playlists, see what's playing and change the volume from the status bar.
+- **My Music view.** A full song list with search, a seek bar and shuffle toggle for your My Music folder. Open it from the ribbon icon while My Music is selected.
+- **Stays in sync.** Playlists update by themselves when you add, remove, rename or move music files and folders in the vault.
+- **Commands.** "Play/Pause current track", "Go to next track" and "Go to previous track" can be bound to hotkeys.
 
-Plugin can be [installed via the official community plugins](https://obsidian.md/plugins?id=soundscapes).
+Planned: an ambience layer that plays alongside the music (for example market chatter under bard music).
 
-## How to Use
+## Installing
 
-In the settings screen you can select which Soundscape you would like to play and whether or not it should play on launch of Obsidian. As pictured above, the player and it's controls are displayed in the status bar. Volume can be set and is remembered between launches of Obsidian.
+Minstrel isn't in the community plugin list yet. To install it by hand:
 
-![Settings screen](settings.png)
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest release, or build them yourself (see below).
+2. Put them in a folder named `minstrel` inside your vault's `.obsidian/plugins/` folder.
+3. In Obsidian, open **Settings → Community plugins** and turn on Minstrel.
 
-### Custom Soundscapes
+Minstrel needs Obsidian 1.4.10 or later on desktop.
 
-A custom soundscape is a playlist of youtube links that you can customize to create your own ambiance. These are created within the settings screen. You can create as many custom soundscapes as you want and each custom soundscape can have as many tracks as you want.
+## Using Minstrel
 
-Additionally, when listening to a custom soundscape, you can use the new "next" and "previous" buttons to switch tracks.
+In **Settings → Minstrel**:
 
-![Screenshot of custom soundscapes list](screenshot3.png)
-![Screenshot of editing a custom soundscape](screenshot4.png)
-![Screenshot of soundscapes player while playing a custom soundscape](screenshot5.png)
+- **Playlist** chooses what to play. **Autoplay** starts it when Obsidian opens.
+- **Playlists → Add playlist** creates a playlist from a folder. Start typing the folder name and pick it from the suggestions.
+- **My Music → Music folder** sets the folder for the My Music view.
+- **Re-index playlist** re-reads the playing folder if a playlist ever looks out of date.
 
-### My Music - Local Music Library
+Song titles, artists and albums come from the files' tags, and fall back to the file name.
 
-The "My Music" soundscape allows you to have a full music player experience right within Obsidian using your local MP3 music files. Upon selecting your local music folder, the plugin will index your music and occasionally re-index it in the background.
+## Development
 
-My Music supports playing with the mini-player in the status bar as well as a new dedicated My Music view with a new icon on the Ribbon sidebar once the "My Music" soundscape is selected. You can close this view and the music will continue playing.
+```bash
+npm install
+npm run dev     # builds into obsidian-minstrel/ and rebuilds on changes
+npm run build   # type checks and builds into dist/
+npm test        # unit tests (Vitest)
+npm run lint    # ESLint
+```
 
-Within the My Music view, you can play, pause, next, previous, seek, shuffle, and search.
+To try a development build, point `outdir` in `esbuild.config.mjs` at `<your vault>/.obsidian/plugins/minstrel/`, or copy the files from `obsidian-minstrel/` there.
 
-![Settings view with My Music selected](screenshot6.png)
+How the code is organized:
 
-![My Music view within Obsidian](screenshot7.png)
+| Path | What it does |
+| --- | --- |
+| `main.ts` | Plugin entry point. Loads settings and wires the parts together. |
+| `src/Library/` | Indexes playlist folders, caches song metadata in `metadata-cache.json` and follows vault changes. |
+| `src/Player/` | The audio player and the shuffle queue. |
+| `src/StatusBar/` | The status bar mini player. |
+| `src/Settings/` | The settings tab, settings defaults and migrations from older versions. |
+| `src/Playlists.ts` | Helpers for playlist ids and folders. |
+| `React/`, `Views/` | The My Music view. |
+| `test/` | Unit tests. |
 
-## Requesting New Soundscapes
-
-Have an idea for a new Soundscape? [Open an issue](https://github.com/andrewmcgivery/obsidian-soundscapes/issues/new) and link a Youtube video and why we should add it!
-
-## External Resources
-
-This plugin makes use of the Youtube IFrame API and includes that script as a result. Youtube videos are loaded in the background.
-
-Additionally, the plugin makes a call to this github repository occasionally to check if there is a new version.
+When the shape of the saved settings changes, bump `SETTINGS_VERSION` in `src/Settings/settingsData.ts` and add a step to `migrateSettings()`, with a test.
 
 ## Credits
 
--   [Lofi beats](https://www.youtube.com/watch?v=jfKfPfyJRdk)
--   [Spa atmosphere](https://www.youtube.com/watch?v=luxiL4SQVVE)
--   [The Sims complete soundtrack](https://www.youtube.com/watch?v=wKnkQdsITUE)
--   [Thunderstorm](https://www.youtube.com/watch?v=nDq6TstdEi8)
--   [Cozy fireplace](https://www.youtube.com/watch?v=rCYzRXLWcIg)
--   [Birds chirping](https://www.youtube.com/watch?v=mFjU4JuJgnM)
--   [Ocean waves](https://www.youtube.com/watch?v=bn9F19Hi1Lk)
--   [Relaxing jazz](https://www.youtube.com/watch?v=tNvh2w8lTes)
--   [Coffee shop ambience](https://www.youtube.com/watch?v=uiMXGIG_DQo)
--   [Animal Crossing New Horizons](https://www.youtube.com/watch?v=zru-TLye9jo)
--   [Calm Nintendo music](https://www.youtube.com/watch?v=sA0qrPOMy2Y)
--   [Yakuza/Like a Dragon bar ambience](https://www.youtube.com/watch?v=Q0GtyZbHJDM)
--   [Sky: Children of the Light soundtrack](https://www.youtube.com/watch?v=87etrUp83Yc)
--   [Vampire: The Masquerade – Bloodlines Ambient Playlist](https://www.youtube.com/watch?v=pCZxb43L_Ag)
--   [ChillSynth FM - lofi synthwave radio for retro dreaming](https://www.youtube.com/watch?v=UedTcufyrHc)
--   [peaceful piano radio 🎹 - music to focus/study to](https://www.youtube.com/watch?v=vMxYL4Cj85Y)
--   [synthwave radio 🌌 - beats to chill/game to](https://www.youtube.com/watch?v=4xDzrJKXOOY)
-
-## Reporting Issues
-
-If you run into any issues with this plugin, please [open an issue](https://github.com/andrewmcgivery/obsidian-soundscapes/issues/new) and include as much detail as possible, including screenshots.
-
-# Leave a Tip
-
-<a href="https://www.buymeacoffee.com/andrewmcgivery" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
+Based on [Soundscapes](https://github.com/andrewmcgivery/obsidian-soundscapes) by Andrew McGivery, released under the MIT license.

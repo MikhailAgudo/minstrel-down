@@ -34,7 +34,7 @@ export default class MetadataCache {
 			this.seed(songs);
 			return true;
 		} catch (error) {
-			console.warn("Soundscapes: Could not read the metadata cache", error);
+			console.warn("Minstrel: Could not read the metadata cache", error);
 			return false;
 		}
 	}
@@ -67,7 +67,7 @@ export default class MetadataCache {
 				JSON.stringify(Array.from(this.entries.values()))
 			);
 		} catch (error) {
-			console.warn("Soundscapes: Could not save the metadata cache", error);
+			console.warn("Minstrel: Could not save the metadata cache", error);
 		}
 	}
 
@@ -114,7 +114,7 @@ export default class MetadataCache {
 			};
 		} catch (error) {
 			console.warn(
-				`Soundscapes: Could not read metadata for ${file.path}`,
+				`Minstrel: Could not read metadata for ${file.path}`,
 				error
 			);
 		}

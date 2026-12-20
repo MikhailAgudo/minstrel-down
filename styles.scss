@@ -11,42 +11,27 @@
 	}
 }
 
-.soundscapesroot {
+.minstrel-statusbar {
 	position: relative;
-
-	&:hover {
-		.soundscapesroot-player {
-			opacity: 1;
-		}
-	}
-
-	.soundscapesroot-player {
-		position: absolute;
-		left: 40px;
-		bottom: 110%;
-		opacity: 0;
-		pointer-events: none;
-		transition: opacity 0.5s;
-	}
 
 	button {
 		cursor: pointer;
 	}
 
-	.soundscapesroot-previousbutton {
+	.minstrel-statusbar-previousbutton {
 		margin-right: 4px;
 	}
 
-	.soundscapesroot-nextbutton {
+	.minstrel-statusbar-nextbutton {
 		margin-left: 4px;
 	}
 
-	.soundscapesroot-changesoundscapebutton {
+	.minstrel-statusbar-playlistbutton {
 		margin-left: 4px;
 		position: relative;
 	}
 
-	.soundscapesroot-changesoundscapeselect {
+	.minstrel-statusbar-playlistselect {
 		opacity: 0;
 		position: absolute;
 		top: 0;
@@ -55,30 +40,30 @@
 		right: 0;
 	}
 
-	.soundscapesroot-nowplaying {
+	.minstrel-statusbar-nowplaying {
 		margin: 0 12px;
 		width: 150px;
 		overflow: hidden;
 		white-space: nowrap;
 
-		.soundscapesroot-nowplaying-text {
+		.minstrel-statusbar-nowplaying-text {
 			display: inline-block;
 			animation: marquee 10s linear infinite;
 		}
 
-		&.soundscapesroot-nowplaying--noscroll {
+		&.minstrel-statusbar-nowplaying--noscroll {
 			width: auto;
-			.soundscapesroot-nowplaying-text {
+			.minstrel-statusbar-nowplaying-text {
 				animation: none;
 			}
 		}
 	}
 }
 
-input.soundscapes-validation-error {
+input.minstrel-validation-error {
 	border-color: #fb464c;
 }
 
-button.soundscapes-button-disabled {
+button.minstrel-button-disabled {
 	opacity: 0.5;
 }
