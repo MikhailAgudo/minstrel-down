@@ -2,7 +2,11 @@ import React, { useEffect, useState, useRef } from "react";
 import { useObsidianPluginContext } from "../../Context/ObsidianPluginContext";
 import Icon from "../Icon/Icon";
 import Search from "../Search/Search";
-import secondsToMinutesAndSeconds from "../../Utils/secondsToMinutesAndSeconds";
+import {
+	ElapsedTime,
+	RemainingTime,
+	SeekBar,
+} from "../PlaybackProgress/PlaybackProgress";
 import { LocalPlayerState } from "src/Types/Interfaces";
 import { PLAYER_STATE } from "src/Types/Enums";
 
@@ -112,43 +116,16 @@ const Header = () => {
 						</div>
 						<div className="soundscapesmymusic-middle-line2">
 							<div className="soundscapesmymusic-middle-line2-left">
-								{secondsToMinutesAndSeconds(
-									localPlayerState.currentTime || 0
-								)}
+								<ElapsedTime />
 							</div>
 							<div className="soundscapesmymusic-middle-line2-artist">
 								{localPlayerState.currentTrack.artist}
 							</div>
 							<div className="soundscapesmymusic-middle-line2-right">
-								-
-								{secondsToMinutesAndSeconds(
-									Math.max(
-										duration -
-											(localPlayerState.currentTime || 0),
-										0
-									)
-								)}
+								<RemainingTime duration={duration} />
 							</div>
 						</div>
-						<input
-							type="range"
-							min="0"
-							max="100"
-							step="0.1"
-							value={
-								duration > 0
-									? ((localPlayerState.currentTime || 0) /
-											duration) *
-									  100
-									: 0
-							}
-							onChange={(e) =>
-								plugin?.seekToFraction(
-									parseFloat(e.target.value) / 100
-								)
-							}
-							className="soundscapesmymusic-middle-seekbar"
-						/>
+						<SeekBar duration={duration} />
 					</>
 				)}
 			</div>

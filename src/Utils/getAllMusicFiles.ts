@@ -1,4 +1,4 @@
-import { App, TFile, TFolder } from "obsidian";
+import { App, TAbstractFile, TFile, TFolder } from "obsidian";
 
 const MUSIC_FILE_EXTENSIONS = ["mp3", "flac", "ogg"];
 
@@ -10,6 +10,21 @@ const MUSIC_FILE_MIME_TYPES: Record<string, string> = {
 
 export function getMusicFileMimeType(extension: string): string | undefined {
 	return MUSIC_FILE_MIME_TYPES[extension.toLowerCase()];
+}
+
+export function isMusicFile(file: TAbstractFile): file is TFile {
+	return (
+		file instanceof TFile &&
+		MUSIC_FILE_EXTENSIONS.includes(file.extension.toLowerCase())
+	);
+}
+
+/**
+ * Whether a vault path is the given folder or anywhere inside it. "/" (or "") is the vault root.
+ */
+export function isPathInFolder(path: string, folderPath: string): boolean {
+	const folder = folderPath.replace(/\/+$/, "");
+	return folder === "" || path === folder || path.startsWith(`${folder}/`);
 }
 
 const getVaultMusicFiles = (app: App, folderPath: string): TFile[] => {
@@ -24,10 +39,7 @@ const getVaultMusicFiles = (app: App, folderPath: string): TFile[] => {
 		currentFolder.children.forEach((child) => {
 			if (child instanceof TFolder) {
 				traverse(child);
-			} else if (
-				child instanceof TFile &&
-				MUSIC_FILE_EXTENSIONS.includes(child.extension.toLowerCase())
-			) {
+			} else if (isMusicFile(child)) {
 				files.push(child);
 			}
 		});

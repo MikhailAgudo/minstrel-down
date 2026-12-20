@@ -1,11 +1,44 @@
-import React, { useEffect, useState } from "react";
+import React, { memo, useEffect, useState } from "react";
 import { useObsidianPluginContext } from "../../Context/ObsidianPluginContext";
 import Icon from "../Icon/Icon";
 import Header from "../Header/Header";
 import secondsToMinutesAndSeconds from "../../Utils/secondsToMinutesAndSeconds";
-import { LocalPlayerState } from "src/Types/Interfaces";
+import { LocalMusicFile, LocalPlayerState } from "src/Types/Interfaces";
 import { PLAYER_STATE } from "src/Types/Enums";
 import { SoundscapesPluginSettings } from "src/Settings/Settings";
+
+/**
+ * One song in the list. Memoized so that settings changes (such as dragging the volume slider) and track
+ * changes only re-render the rows whose props changed, not every row of a large library.
+ */
+const SongRow = memo(
+	({
+		song,
+		playerState,
+	}: {
+		song: LocalMusicFile;
+		playerState: PLAYER_STATE | undefined;
+	}) => {
+		const { plugin } = useObsidianPluginContext();
+
+		return (
+			<tr onDoubleClick={() => plugin?.changeMyMusicTrack(song.fullPath)}>
+				<td>
+					{playerState === PLAYER_STATE.PLAYING && (
+						<Icon name="volume-2" />
+					)}
+					{playerState === PLAYER_STATE.PAUSED && (
+						<Icon name="volume" />
+					)}
+				</td>
+				<td>{song.title}</td>
+				<td>{song.artist}</td>
+				<td>{song.album}</td>
+				<td>{secondsToMinutesAndSeconds(song.duration || 0)}</td>
+			</tr>
+		);
+	}
+);
 
 const App = () => {
 	const { settingsObservable, localPlayerStateObservable, plugin } =
@@ -38,8 +71,8 @@ const App = () => {
 	useEffect(() => {
 		const unsubscribe = localPlayerStateObservable?.onChange(
 			(newState: LocalPlayerState) => {
-				// The player state changes several times a second as currentTime ticks, but the song list
-				// only shows which track is playing. Skip those updates so the whole table isn't re-rendered.
+				// The song list only shows which track is playing. Skip other updates (such as the
+				// duration being reported) so the table isn't re-rendered for nothing.
 				setLocalPlayerState((previousState) =>
 					previousState.currentTrack === newState.currentTrack &&
 					previousState.playerState === newState.playerState
@@ -70,36 +103,16 @@ const App = () => {
 					</thead>
 					<tbody>
 						{settings.myMusicIndex.map((song) => (
-							<tr
+							<SongRow
 								key={song.fullPath}
-								onDoubleClick={() =>
-									plugin?.changeMyMusicTrack(song.fullPath)
+								song={song}
+								playerState={
+									localPlayerState.currentTrack?.fullPath ===
+									song.fullPath
+										? localPlayerState.playerState
+										: undefined
 								}
-							>
-								<td>
-									{localPlayerState.currentTrack?.fullPath ===
-										song.fullPath &&
-										localPlayerState.playerState ===
-											PLAYER_STATE.PLAYING && (
-											<Icon name="volume-2" />
-										)}
-
-									{localPlayerState.currentTrack?.fullPath ===
-										song.fullPath &&
-										localPlayerState.playerState ===
-											PLAYER_STATE.PAUSED && (
-											<Icon name="volume" />
-										)}
-								</td>
-								<td>{song.title}</td>
-								<td>{song.artist}</td>
-								<td>{song.album}</td>
-								<td>
-									{secondsToMinutesAndSeconds(
-										song.duration || 0
-									)}
-								</td>
-							</tr>
+							/>
 						))}
 					</tbody>
 				</table>
