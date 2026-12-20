@@ -2,13 +2,12 @@ import React from "react";
 import { getIcon } from "obsidian";
 
 /**
- * Given an icon name, converts a Obsidian icon to a usable SVG string and embeds it into a span.
- * @returns
+ * One of Obsidian's (Lucide) icons, by name, such as "play" or "skip-forward". Renders an empty span for
+ * an unknown name.
  */
 const Icon = ({ name }: { name: string }) => {
-	const iconText = new XMLSerializer().serializeToString(
-		getIcon(name) || new Node()
-	);
+	const icon = getIcon(name);
+	const iconText = icon ? new XMLSerializer().serializeToString(icon) : "";
 
 	return (
 		<span

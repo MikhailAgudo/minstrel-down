@@ -1,48 +1,76 @@
-import React, { useEffect, useMemo, useState, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon/Icon";
 import usePlugin from "../../Hooks/usePlugin";
 import useStore from "../../Hooks/useStore";
+import { LocalMusicFile } from "src/Types/Interfaces";
 
+/** How many songs the results list shows at most */
+const MAX_RESULTS = 20;
+
+/**
+ * How long the results stay open after the search box loses focus, so a click on a result still lands.
+ */
+const CLOSE_DELAY = 100;
+
+const ACTIVE_CLASS = "minstrel-songlist-right-search--active";
+
+/**
+ * Whether a song's title, artist, album or file name contains the query.
+ * @param query already lowercased
+ */
+function songMatches(song: LocalMusicFile, query: string): boolean {
+	return [song.title, song.artist, song.album, song.fileName].some((text) =>
+		text?.toLowerCase().includes(query)
+	);
+}
+
+/**
+ * Searches the playing playlist. Arrow keys move through the results, Enter or a click plays one.
+ */
 const Search = () => {
 	const plugin = usePlugin();
 	const tracks = useStore(plugin.library.tracks);
 	const [query, setQuery] = useState("");
-	const [selectedResultIndex, setSelectedResultIndex] = useState(0);
-	const resultsDiv = useRef<HTMLDivElement>(null);
+	const [selectedIndex, setSelectedIndex] = useState(0);
+	const selectedResultRef = useRef<HTMLDivElement>(null);
 
-	const searchResult = useMemo(
+	const trimmedQuery = query.trim().toLowerCase();
+	const results = useMemo(
 		() =>
-			query.trim().length === 0
-				? []
-				: tracks
-						.filter(
-							(song) =>
-								(song.title &&
-									song.title
-										.toLowerCase()
-										.indexOf(query.toLowerCase()) > -1) ||
-								(song.artist &&
-									song.artist
-										.toLowerCase()
-										.indexOf(query.toLowerCase()) > -1) ||
-								(song.album &&
-									song.album
-										.toLowerCase()
-										.indexOf(query.toLowerCase()) > -1) ||
-								song.fileName
-									.toLowerCase()
-									.indexOf(query.toLowerCase()) > -1
-						)
-						.slice(0, 20),
-		[tracks, query]
+			trimmedQuery
+				? tracks
+						.filter((song) => songMatches(song, trimmedQuery))
+						.slice(0, MAX_RESULTS)
+				: [],
+		[tracks, trimmedQuery]
 	);
 
-	/**
-	 * When query changes, reset selected index to 0
-	 */
+	// A new query starts at the first result
 	useEffect(() => {
-		setSelectedResultIndex(0);
-	}, [query, setSelectedResultIndex]);
+		setSelectedIndex(0);
+	}, [query]);
+
+	// Keep the selected result visible while moving through the list with the arrow keys
+	useEffect(() => {
+		selectedResultRef.current?.scrollIntoView({ block: "nearest" });
+	}, [selectedIndex]);
+
+	const onKeyUp = (event: React.KeyboardEvent<HTMLInputElement>) => {
+		if (results.length === 0) {
+			return;
+		}
+		switch (event.key) {
+			case "ArrowUp":
+				setSelectedIndex(Math.max(selectedIndex - 1, 0));
+				break;
+			case "ArrowDown":
+				setSelectedIndex(Math.min(selectedIndex + 1, results.length - 1));
+				break;
+			case "Enter":
+				plugin.player.playTrack(results[selectedIndex].fullPath);
+				break;
+		}
+	};
 
 	return (
 		<div className="minstrel-songlist-right-search">
@@ -52,97 +80,35 @@ const Search = () => {
 				className="minstrel-songlist-right-search-input"
 				placeholder="Search"
 				value={query}
-				onChange={(e) => setQuery(e.target.value)}
-				onFocus={(e) => {
-					e.target.addClass(
-						"minstrel-songlist-right-search--active"
-					);
+				onChange={(event) => setQuery(event.target.value)}
+				onFocus={(event) => event.target.addClass(ACTIVE_CLASS)}
+				onBlur={(event) => {
+					const input = event.target;
+					window.setTimeout(() => input.removeClass(ACTIVE_CLASS), CLOSE_DELAY);
 				}}
-				onBlur={(e) => {
-					// Need to delay this so the click event can be picked up first
-					setTimeout(
-						() =>
-							e.target.removeClass(
-								"minstrel-songlist-right-search--active"
-							),
-						100
-					);
-				}}
-				onKeyUp={(e) => {
-					if (searchResult.length > 0) {
-						switch (e.key) {
-							case "ArrowUp":
-								if (selectedResultIndex > 0) {
-									setSelectedResultIndex(
-										selectedResultIndex - 1
-									);
-
-									if (selectedResultIndex + 1 > 5) {
-										resultsDiv?.current?.scrollTo({
-											top:
-												(selectedResultIndex + 1 - 5) *
-												60,
-										});
-									} else {
-										resultsDiv?.current?.scrollTo({
-											top: 0,
-										});
-									}
-								}
-								break;
-							case "ArrowDown":
-								if (
-									selectedResultIndex <
-									searchResult.length - 1
-								) {
-									setSelectedResultIndex(
-										selectedResultIndex + 1
-									);
-									// If we're beyond 6 results (index 5), move the scrollbar. Each element is around 60px;
-									if (selectedResultIndex + 1 > 5) {
-										resultsDiv?.current?.scrollTo({
-											// We're doing - 5 here because we want to align with the element that would be at the top
-											// if the selected element is at the bottom of the view.
-											top:
-												(selectedResultIndex + 1 - 5) *
-												60,
-										});
-									}
-								}
-								break;
-							case "Enter":
-								plugin.player.playTrack(
-									searchResult[selectedResultIndex].fullPath
-								);
-								break;
-						}
-					}
-				}}
+				onKeyUp={onKeyUp}
 			/>
-			<div
-				className="minstrel-songlist-right-search-results"
-				ref={resultsDiv}
-			>
-				{query.trim() !== "" && searchResult.length === 0 && (
-					<div className="minstrel-songlist-right-search-results-message">
-						No results found
-					</div>
-				)}
-				{query.trim() === "" && (
+			<div className="minstrel-songlist-right-search-results">
+				{!trimmedQuery && (
 					<div className="minstrel-songlist-right-search-results-message">
 						Start typing for results...
 					</div>
 				)}
-				{searchResult.map((song, index) => (
+				{trimmedQuery && results.length === 0 && (
+					<div className="minstrel-songlist-right-search-results-message">
+						No results found
+					</div>
+				)}
+				{results.map((song, index) => (
 					<div
 						key={song.fullPath}
-						className={`minstrel-songlist-right-search-results-result ${
-							selectedResultIndex === index &&
-							"minstrel-songlist-right-search-results-result--selected"
-						}`}
-						onClick={() =>
-							plugin.player.playTrack(song.fullPath)
+						ref={index === selectedIndex ? selectedResultRef : undefined}
+						className={
+							index === selectedIndex
+								? "minstrel-songlist-right-search-results-result minstrel-songlist-right-search-results-result--selected"
+								: "minstrel-songlist-right-search-results-result"
 						}
+						onClick={() => plugin.player.playTrack(song.fullPath)}
 					>
 						<div className="minstrel-songlist-right-search-results-result-line1">
 							{song.title}

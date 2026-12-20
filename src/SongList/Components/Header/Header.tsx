@@ -10,12 +10,16 @@ import { PLAYER_STATE } from "src/Types/Enums";
 import usePlugin from "../../Hooks/usePlugin";
 import useStore from "../../Hooks/useStore";
 
+/**
+ * Top of the song list: playback buttons, volume, the playing song with its progress, and search.
+ */
 const Header = () => {
 	const plugin = usePlugin();
 	const { currentTrack, playerState, duration: reportedDuration } = useStore(
 		plugin.player.status
 	);
 	const { volume, shuffle } = useStore(plugin.settingsStore);
+	const isPlaying = playerState === PLAYER_STATE.PLAYING;
 	const titleElementRef = useRef<HTMLDivElement>(null);
 	const [shouldScrollTitle, setShouldScrollTitle] = useState(false);
 
@@ -41,23 +45,13 @@ const Header = () => {
 					>
 						<Icon name="skip-back" />
 					</button>
-					{playerState === PLAYER_STATE.PLAYING ? (
-						<button
-							className="minstrel-songlist-left-controls-button minstrel-songlist-left-controls-button--large"
-							aria-label="Pause"
-							onClick={() => plugin.player.pause()}
-						>
-							<Icon name="pause" />
-						</button>
-					) : (
-						<button
-							className="minstrel-songlist-left-controls-button minstrel-songlist-left-controls-button--large"
-							aria-label="Play"
-							onClick={() => plugin.player.play()}
-						>
-							<Icon name="play" />
-						</button>
-					)}
+					<button
+						className="minstrel-songlist-left-controls-button minstrel-songlist-left-controls-button--large"
+						aria-label={isPlaying ? "Pause" : "Play"}
+						onClick={() => plugin.player.togglePlay()}
+					>
+						<Icon name={isPlaying ? "pause" : "play"} />
+					</button>
 					<button
 						className="minstrel-songlist-left-controls-button"
 						aria-label="Next track"
