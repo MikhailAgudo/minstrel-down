@@ -5,11 +5,11 @@
  * @param seconds
  */
 const secondsToMinutesAndSeconds = (seconds: number) => {
-	var minutes = Math.floor(seconds / 60);
-	var remainingSeconds = Math.floor(seconds % 60);
+	const minutes = Math.floor(seconds / 60);
+	const remainingSeconds = Math.floor(seconds % 60);
 
 	// Add leading zero if necessary
-	var formattedSeconds =
+	const formattedSeconds =
 		remainingSeconds < 10 ? "0" + remainingSeconds : remainingSeconds;
 
 	return minutes + ":" + formattedSeconds;

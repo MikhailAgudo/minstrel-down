@@ -1,228 +1,151 @@
-import SoundscapesPlugin from "main";
 import { App, PluginSettingTab, Setting, debounce } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
+import type MinstrelPlugin from "main";
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
-import EditCustomSoundscapeModal from "src/EditCustomSoundscapeModal/EditCustomSoundscapeModal";
-import SOUNDSCAPES from "src/Soundscapes";
-import { SOUNDSCAPE_TYPE } from "src/Types/Enums";
-import { CustomSoundscape, LocalMusicFile } from "src/Types/Interfaces";
+import EditPlaylistModal from "src/EditPlaylistModal/EditPlaylistModal";
+import {
+	MY_MUSIC_PLAYLIST_ID,
+	customPlaylistId,
+	getFallbackPlaylistId,
+} from "src/Playlists";
+import { Playlist } from "src/Types/Interfaces";
 import { FolderSuggest } from "src/Utils/FolderSuggest";
 
-export interface SoundscapesPluginSettings {
-	soundscape: string;
-	volume: number;
-	autoplay: boolean;
-	scrollSongTitle: boolean;
-	customSoundscapes: CustomSoundscape[];
-	myMusicIndex: LocalMusicFile[];
-	myMusicFolderPath: string;
-	myMusicShuffle: boolean;
-	currentTrackIndex: number;
-	/** Path of the current track. Used to restore it, since its position in the index changes as files are added or removed. */
-	currentTrackPath?: string;
-}
+export class MinstrelSettingsTab extends PluginSettingTab {
+	plugin: MinstrelPlugin;
 
-export const DEFAULT_SETTINGS: SoundscapesPluginSettings = {
-	soundscape: SOUNDSCAPE_TYPE.MY_MUSIC,
-	volume: 25,
-	autoplay: false,
-	scrollSongTitle: false,
-	customSoundscapes: [],
-	myMusicIndex: [],
-	myMusicFolderPath: "",
-	myMusicShuffle: true,
-	currentTrackIndex: 0,
-};
-
-export class SoundscapesSettingsTab extends PluginSettingTab {
-	plugin: SoundscapesPlugin;
-
-	constructor(app: App, plugin: SoundscapesPlugin) {
+	constructor(app: App, plugin: MinstrelPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
 	}
 
 	display(): void {
 		const { containerEl } = this;
+		const { settings } = this.plugin;
 
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName("Soundscape")
-			.setDesc(`Which soundscape would you like to listen to?`)
+			.setName("Playlist")
+			.setDesc("Which playlist would you like to listen to?")
 			.addDropdown((component) => {
-				Object.values(SOUNDSCAPES).forEach((soundscape) => {
-					component.addOption(soundscape.id, soundscape.name);
-				});
-
-				this.plugin.settings.customSoundscapes.forEach(
-					(customSoundscape) => {
-						if (customSoundscape.folder) {
-							component.addOption(
-								`${SOUNDSCAPE_TYPE.CUSTOM}_${customSoundscape.id}`,
-								customSoundscape.name
-							);
-						}
+				settings.playlists.forEach((playlist) => {
+					if (playlist.folder) {
+						component.addOption(
+							customPlaylistId(playlist),
+							playlist.name
+						);
 					}
-				);
-
-				component.addOption(SOUNDSCAPE_TYPE.MY_MUSIC, "My Music");
-
-				component.setValue(this.plugin.settings.soundscape);
-
-				component.onChange((value: string) => {
-					this.plugin.changeSoundscape(value);
+				});
+				component.addOption(MY_MUSIC_PLAYLIST_ID, "My Music");
+				component.setValue(settings.playlist);
+				component.onChange(async (value: string) => {
+					await this.plugin.changePlaylist(value);
 					this.display();
 				});
 			});
 
 		new Setting(containerEl)
-			.setName("Autoplay soundscape")
-			.setDesc(`Automatically play chosen soundscape on startup?`)
+			.setName("Autoplay")
+			.setDesc("Start playing the selected playlist when Obsidian starts.")
 			.addToggle((component) => {
-				component.setValue(this.plugin.settings.autoplay);
+				component.setValue(settings.autoplay);
 				component.onChange((value) => {
-					this.plugin.settings.autoplay = value;
+					settings.autoplay = value;
 					this.plugin.saveSettings();
 				});
 			});
 
 		new Setting(containerEl)
 			.setName("Scroll song title")
-			.setDesc(`Save space on the status bar by scrolling song title?`)
+			.setDesc("Save space on the status bar by scrolling the song title.")
 			.addToggle((component) => {
-				component.setValue(this.plugin.settings.scrollSongTitle);
+				component.setValue(settings.scrollSongTitle);
 				component.onChange((value) => {
-					this.plugin.settings.scrollSongTitle = value;
-					this.plugin.toggleNowPlayingScroll();
+					settings.scrollSongTitle = value;
+					this.plugin.statusBar.updateScroll();
 					this.plugin.saveSettings();
 				});
 			});
 
-		containerEl.createEl("h1", { text: "Custom soundscapes" });
+		new Setting(containerEl).setName("Playlists").setHeading();
 		containerEl.createEl("p", {
-			text: "Custom soundscapes allow you to create your own playlists by selecting a folder in your Obsidian Vault.",
+			text: "Each playlist plays the music files in a folder of your vault, including its subfolders.",
 		});
 
-		this.plugin.settings.customSoundscapes.forEach(
-			(customSoundscape, index) => {
-				new Setting(containerEl)
-					.setName(customSoundscape.name)
-					.setDesc(`Folder: ${customSoundscape.folder}`)
-					.addButton((component) => {
-						component.setButtonText("Edit");
-
-						component.onClick(() => {
-							new EditCustomSoundscapeModal(
-								this.plugin,
-								// Gross way to deep clone the object
-								JSON.parse(JSON.stringify(customSoundscape)),
-								(
-									modifiedCustomSoundscape: CustomSoundscape
-								) => {
-									this.plugin.settings.customSoundscapes[
-										index
-									] = modifiedCustomSoundscape;
-									this.plugin.saveSettings();
-									this.display();
-									this.plugin.populateChangeSoundscapeButton();
-								}
-							).open();
-						});
-					})
-					.addButton((component) => {
-						component.setButtonText("Remove");
-						component.setClass("mod-warning");
-
-						component.onClick(() => {
-							new ConfirmModal(
-								this.plugin.app,
-								() => {
-									this.plugin.settings.customSoundscapes.splice(
-										index,
-										1
-									);
-									this.plugin.populateChangeSoundscapeButton();
-
-									if (
-										this.plugin.settings.soundscape ===
-										`${SOUNDSCAPE_TYPE.CUSTOM}_${customSoundscape.id}`
-									) {
-										// Switch to another playlist, but don't start playing it unasked
-										this.plugin.changeSoundscape(
-											this.plugin.getFallbackSoundscape(),
-											false
-										);
-									}
-
-									this.plugin.saveSettings();
-									this.display();
-								},
-								"Remove custom soundscape",
-								`This will remove your custom soundscape "${customSoundscape.name}". Are you sure?`,
-								"Remove"
-							).open();
-						});
+		settings.playlists.forEach((playlist, index) => {
+			new Setting(containerEl)
+				.setName(playlist.name)
+				.setDesc(`Folder: ${playlist.folder}`)
+				.addButton((component) => {
+					component.setButtonText("Edit");
+					component.onClick(() => {
+						new EditPlaylistModal(
+							this.app,
+							{ ...playlist },
+							(editedPlaylist: Playlist) =>
+								this.saveEditedPlaylist(index, editedPlaylist)
+						).open();
 					});
-			}
-		);
+				})
+				.addButton((component) => {
+					component.setButtonText("Remove");
+					component.setClass("mod-warning");
+					component.onClick(() => {
+						new ConfirmModal(
+							this.app,
+							() => this.removePlaylist(index),
+							"Remove playlist",
+							`This will remove your playlist "${playlist.name}". The music files stay in your vault. Are you sure?`,
+							"Remove"
+						).open();
+					});
+				});
+		});
 
 		new Setting(containerEl).addButton((component) => {
 			component
-				.setButtonText("Add custom soundscape")
+				.setButtonText("Add playlist")
 				.setCta()
 				.onClick(() => {
-					new EditCustomSoundscapeModal(
-						this.plugin,
+					new EditPlaylistModal(
+						this.app,
 						{ id: uuidv4(), name: "", folder: "/" },
-						(customSoundscape: CustomSoundscape) => {
-							this.plugin.settings.customSoundscapes.push(
-								customSoundscape
-							);
+						(playlist: Playlist) => {
+							settings.playlists.push(playlist);
 							this.plugin.saveSettings();
+							this.plugin.statusBar.refreshPlaylistOptions();
 							this.display();
-							this.plugin.populateChangeSoundscapeButton();
 						}
 					).open();
 				});
 		});
 
-		containerEl.createEl("h1", { text: "My Music" });
+		new Setting(containerEl).setName("My Music").setHeading();
 		containerEl.createEl("p", {
-			text: "The My Music Soundscape plays music files from your local computer. It includes a dedicated view for managing your music in addition to the mini-player on the statusbar.",
+			text: "My Music plays the music files in one folder of your vault, and has its own view with the full song list and search.",
 		});
 
 		new Setting(containerEl)
-			.setName("Music path")
+			.setName("Music folder")
 			.setDesc(
-				`Path to where your music files are located. Plugin will also search through all subfolders of the provided folder.`
+				"Folder where your music files are. Subfolders are included."
 			)
 			.addText((component) => {
-				component.setValue(this.plugin.settings.myMusicFolderPath);
-				new FolderSuggest(this.plugin.app, component.inputEl);
+				component.setValue(settings.myMusicFolderPath);
+				new FolderSuggest(this.app, component.inputEl);
 
 				// Wait until the user stops typing before re-indexing, and don't re-render the settings tab
 				// while they type, otherwise the input loses focus after every character.
 				const reindexAfterTyping = debounce(
-					async () => {
-						if (
-							this.plugin.settings.soundscape !==
-							SOUNDSCAPE_TYPE.MY_MUSIC
-						) {
-							return;
-						}
-						this.plugin.settings.myMusicIndex = [];
-						await this.plugin.indexMusicLibrary();
-						this.plugin.currentTrackIndex = 0;
-						this.plugin.onSoundscapeChange(false);
-					},
+					() => this.plugin.onMyMusicFolderChanged(),
 					1000,
 					true
 				);
 
 				component.onChange((value: string) => {
-					this.plugin.settings.myMusicFolderPath = value;
-					this.plugin.debouncedSaveSettings();
+					settings.myMusicFolderPath = value;
+					this.plugin.saveSettings();
 					reindexAfterTyping();
 				});
 			});
@@ -235,10 +158,39 @@ export class SoundscapesSettingsTab extends PluginSettingTab {
 			.addExtraButton((component) => {
 				component.setIcon("folder-sync");
 				component.setTooltip("Re-index now");
-
 				component.onClick(() => {
 					this.plugin.reindexNow();
 				});
 			});
+	}
+
+	private async saveEditedPlaylist(index: number, playlist: Playlist) {
+		const { settings } = this.plugin;
+		const folderChanged = settings.playlists[index].folder !== playlist.folder;
+		settings.playlists[index] = playlist;
+		await this.plugin.saveSettings();
+		this.plugin.statusBar.refreshPlaylistOptions();
+		this.display();
+
+		// Pick up the new folder's songs if this playlist is playing
+		if (folderChanged && settings.playlist === customPlaylistId(playlist)) {
+			await this.plugin.library.refresh({ notify: false });
+		}
+	}
+
+	private async removePlaylist(index: number) {
+		const { settings } = this.plugin;
+		const [removed] = settings.playlists.splice(index, 1);
+		await this.plugin.saveSettings();
+		this.plugin.statusBar.refreshPlaylistOptions();
+		this.display();
+
+		if (settings.playlist === customPlaylistId(removed)) {
+			// Switch to another playlist, but don't start playing it unasked
+			await this.plugin.changePlaylist(
+				getFallbackPlaylistId(settings),
+				false
+			);
+		}
 	}
 }

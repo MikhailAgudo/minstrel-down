@@ -1,5 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
-import { useObsidianPluginContext } from "../../Context/ObsidianPluginContext";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import Icon from "../Icon/Icon";
 import Search from "../Search/Search";
 import {
@@ -7,121 +6,116 @@ import {
 	RemainingTime,
 	SeekBar,
 } from "../PlaybackProgress/PlaybackProgress";
-import { LocalPlayerState } from "src/Types/Interfaces";
 import { PLAYER_STATE } from "src/Types/Enums";
+import usePlugin from "../../Hooks/usePlugin";
+import useStore from "../../Hooks/useStore";
 
 const Header = () => {
-	const { localPlayerStateObservable, plugin } = useObsidianPluginContext();
-	const [localPlayerState, setLocalPlayerState] = useState<LocalPlayerState>(
-		localPlayerStateObservable?.getValue()
+	const plugin = usePlugin();
+	const { currentTrack, playerState, duration: reportedDuration } = useStore(
+		plugin.player.status
 	);
+	const { volume, shuffle } = useStore(plugin.settingsStore);
 	const titleElementRef = useRef<HTMLDivElement>(null);
+	const [shouldScrollTitle, setShouldScrollTitle] = useState(false);
+
 	// Prefer the duration reported by the audio element: the one from the file's tags can be missing or wrong
-	const duration =
-		localPlayerState.duration ||
-		localPlayerState.currentTrack?.duration ||
-		0;
-	const shouldScrollTitle = titleElementRef?.current
-		? titleElementRef?.current?.scrollWidth >
-		  titleElementRef?.current?.clientWidth
-		: false;
+	const duration = reportedDuration || currentTrack?.duration || 0;
 
-	/**
-	 * Subscribe to local player state from Obsidian
-	 */
-	useEffect(() => {
-		const unsubscribe = localPlayerStateObservable?.onChange(
-			(newState: LocalPlayerState) => {
-				setLocalPlayerState(newState);
-			}
+	// Scroll the title only when it doesn't fit. Measured after render, once the new title is in the DOM.
+	useLayoutEffect(() => {
+		const element = titleElementRef.current;
+		setShouldScrollTitle(
+			element ? element.scrollWidth > element.clientWidth : false
 		);
-
-		return () => {
-			unsubscribe?.();
-		};
-	}, [setLocalPlayerState]);
+	}, [currentTrack?.title]);
 
 	return (
-		<div className="soundscapesmymusic-header">
-			<div className="soundscapesmymusic-left">
-				<div className="soundscapesmymusic-left-controls">
+		<div className="minstrel-mymusic-header">
+			<div className="minstrel-mymusic-left">
+				<div className="minstrel-mymusic-left-controls">
 					<button
-						className="soundscapesmymusic-left-controls-button"
-						onClick={() => plugin?.previous()}
+						className="minstrel-mymusic-left-controls-button"
+						aria-label="Previous track"
+						onClick={() => plugin.player.previous()}
 					>
 						<Icon name="skip-back" />
 					</button>
-					{localPlayerState.playerState === PLAYER_STATE.PAUSED && (
+					{playerState === PLAYER_STATE.PLAYING ? (
 						<button
-							className="soundscapesmymusic-left-controls-button soundscapesmymusic-left-controls-button--large"
-							onClick={() => plugin?.play()}
+							className="minstrel-mymusic-left-controls-button minstrel-mymusic-left-controls-button--large"
+							aria-label="Pause"
+							onClick={() => plugin.player.pause()}
+						>
+							<Icon name="pause" />
+						</button>
+					) : (
+						<button
+							className="minstrel-mymusic-left-controls-button minstrel-mymusic-left-controls-button--large"
+							aria-label="Play"
+							onClick={() => plugin.player.play()}
 						>
 							<Icon name="play" />
 						</button>
 					)}
-					{localPlayerState.playerState === PLAYER_STATE.PLAYING && (
-						<button
-							className="soundscapesmymusic-left-controls-button soundscapesmymusic-left-controls-button--large"
-							onClick={() => plugin?.pause()}
-						>
-							<Icon name="pause" />
-						</button>
-					)}
 					<button
-						className="soundscapesmymusic-left-controls-button"
-						onClick={() => plugin?.next()}
+						className="minstrel-mymusic-left-controls-button"
+						aria-label="Next track"
+						onClick={() => plugin.player.next()}
 					>
 						<Icon name="skip-forward" />
 					</button>
 				</div>
 			</div>
-			<div className="soundscapesmymusic-volume">
+			<div className="minstrel-mymusic-volume">
 				<input
 					type="range"
 					min="0"
 					max="100"
-					value={plugin?.settings.volume}
-					onChange={(e) => plugin?.onVolumeChange(e)}
+					aria-label="Volume"
+					value={volume}
+					onChange={(e) => plugin.setVolume(parseInt(e.target.value))}
 				/>
 			</div>
-			<div className="soundscapesmymusic-middle">
-				{localPlayerState.currentTrack && (
+			<div className="minstrel-mymusic-middle">
+				{currentTrack && (
 					<>
-						<div className="soundscapesmymusic-middle-line1">
-							<div className="soundscapesmymusic-middle-line1-left">
+						<div className="minstrel-mymusic-middle-line1">
+							<div className="minstrel-mymusic-middle-line1-left">
 								<button
-									className={`soundscapesmymusic-middle-line1-button ${
-										plugin?.settings.myMusicShuffle &&
-										"soundscapesmymusic-middle-line1-button--active"
+									className={`minstrel-mymusic-middle-line1-button ${
+										shuffle
+											? "minstrel-mymusic-middle-line1-button--active"
+											: ""
 									}`}
-									onClick={() => {
-										plugin?.toggleShuffle();
-									}}
+									aria-label="Shuffle"
+									onClick={() => plugin.toggleShuffle()}
 								>
 									<Icon name="shuffle" />
 								</button>
 							</div>
 							<div
-								className={`soundscapesmymusic-middle-line1-title ${
-									shouldScrollTitle &&
-									"soundscapesmymusic-middle-line1-title--scroll"
+								className={`minstrel-mymusic-middle-line1-title ${
+									shouldScrollTitle
+										? "minstrel-mymusic-middle-line1-title--scroll"
+										: ""
 								}`}
 								ref={titleElementRef}
 							>
-								<span className="soundscapesmymusic-middle-line1-title-text">
-									{localPlayerState.currentTrack.title}
+								<span className="minstrel-mymusic-middle-line1-title-text">
+									{currentTrack.title}
 								</span>
 							</div>
-							<div className="soundscapesmymusic-middle-line1-right"></div>
+							<div className="minstrel-mymusic-middle-line1-right"></div>
 						</div>
-						<div className="soundscapesmymusic-middle-line2">
-							<div className="soundscapesmymusic-middle-line2-left">
+						<div className="minstrel-mymusic-middle-line2">
+							<div className="minstrel-mymusic-middle-line2-left">
 								<ElapsedTime />
 							</div>
-							<div className="soundscapesmymusic-middle-line2-artist">
-								{localPlayerState.currentTrack.artist}
+							<div className="minstrel-mymusic-middle-line2-artist">
+								{currentTrack.artist}
 							</div>
-							<div className="soundscapesmymusic-middle-line2-right">
+							<div className="minstrel-mymusic-middle-line2-right">
 								<RemainingTime duration={duration} />
 							</div>
 						</div>
@@ -129,7 +123,7 @@ const Header = () => {
 					</>
 				)}
 			</div>
-			<div className="soundscapesmymusic-right">
+			<div className="minstrel-mymusic-right">
 				<Search />
 			</div>
 		</div>

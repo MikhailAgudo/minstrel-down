@@ -1,39 +1,31 @@
 import React from "react";
-import { App, FileView, ItemView, WorkspaceLeaf } from "obsidian";
+import { ItemView, WorkspaceLeaf } from "obsidian";
 import { Root, createRoot } from "react-dom/client";
 import ReactApp from "../React/Components/App/App";
 import { obsidianPluginContext } from "../React/Context/ObsidianPluginContext";
-import Observable from "../src/Utils/Observable";
-import SoundscapesPlugin from "../main";
+import type MinstrelPlugin from "../main";
 
-export const SOUNDSCAPES_REACT_VIEW = "soundscapes-react-view";
+/** Kept from earlier versions so views saved in the workspace still open */
+export const MY_MUSIC_VIEW_TYPE = "soundscapes-react-view";
 
-export class ReactView extends ItemView {
+/**
+ * The My Music view: player controls, search and the full song list.
+ */
+export class MyMusicView extends ItemView {
 	root: Root | null = null;
-	app: App;
-	plugin: SoundscapesPlugin;
-	settingsObservable: Observable;
-	localPlayerStateObservable: Observable;
+	plugin: MinstrelPlugin;
 
-	constructor(
-		plugin: SoundscapesPlugin,
-		settingsObservable: Observable,
-		localPlayerStateObservable: Observable,
-		leaf: WorkspaceLeaf
-	) {
+	constructor(plugin: MinstrelPlugin, leaf: WorkspaceLeaf) {
 		super(leaf);
-		this.app = plugin.app;
 		this.plugin = plugin;
-		this.settingsObservable = settingsObservable;
-		this.localPlayerStateObservable = localPlayerStateObservable;
 	}
 
 	getViewType() {
-		return SOUNDSCAPES_REACT_VIEW;
+		return MY_MUSIC_VIEW_TYPE;
 	}
 
 	getDisplayText() {
-		return "Soundscapes: My Music";
+		return "Minstrel: My Music";
 	}
 
 	getIcon() {
@@ -43,18 +35,11 @@ export class ReactView extends ItemView {
 	async onOpen() {
 		this.root = createRoot(this.containerEl.children[1]);
 		this.root.render(
-			<obsidianPluginContext.Provider
-				value={{
-					app: this.app,
-					plugin: this.plugin,
-					settingsObservable: this.settingsObservable,
-					localPlayerStateObservable: this.localPlayerStateObservable,
-				}}
-			>
+			<obsidianPluginContext.Provider value={{ plugin: this.plugin }}>
 				<ReactApp />
 			</obsidianPluginContext.Provider>
 		);
-		this.containerEl.addClass("soundscapesmymusic");
+		this.containerEl.addClass("minstrel-mymusic");
 	}
 
 	async onClose() {

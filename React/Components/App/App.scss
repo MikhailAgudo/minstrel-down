@@ -1,4 +1,4 @@
-.soundscapesmymusic {
+.minstrel-mymusic {
 	.view-header {
 		display: none;
 	}
@@ -7,7 +7,7 @@
 		padding: 0;
 	}
 
-	.soundscapesmymusic-musiclist {
+	.minstrel-mymusic-musiclist {
 		overflow: scroll;
 		position: absolute;
 		top: 60px;
@@ -17,7 +17,7 @@
 		z-index: 400;
 		padding-bottom: 40px;
 
-		.soundscapesmymusic-musiclist-table {
+		.minstrel-mymusic-musiclist-table {
 			border-collapse: collapse;
 			width: 100%;
 

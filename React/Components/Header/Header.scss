@@ -1,5 +1,5 @@
-.soundscapesmymusic {
-	.soundscapesmymusic-header {
+.minstrel-mymusic {
+	.minstrel-mymusic-header {
 		background-color: var(--background-primary);
 		display: flex;
 		align-items: center;
@@ -11,17 +11,17 @@
 		right: 0;
 		gap: 1%;
 
-		.soundscapesmymusic-left {
+		.minstrel-mymusic-left {
 			flex: 1;
 			display: flex;
 			align-items: center;
 
-			.soundscapesmymusic-left-controls {
+			.minstrel-mymusic-left-controls {
 				display: flex;
 				align-items: center;
 				gap: 12px;
 
-				.soundscapesmymusic-left-controls-button {
+				.minstrel-mymusic-left-controls-button {
 					color: var(--text-muted);
 					background-color: transparent;
 					border: none;
@@ -36,19 +36,19 @@
 						color: var(--text-normal);
 					}
 
-					&.soundscapesmymusic-left-controls-button--large {
+					&.minstrel-mymusic-left-controls-button--large {
 						--icon-size: 2em;
 					}
 				}
 			}
 		}
 
-		.soundscapesmymusic-volume {
+		.minstrel-mymusic-volume {
 			flex: 1;
 			align-items: left;
 		}
 
-		.soundscapesmymusic-middle {
+		.minstrel-mymusic-middle {
 			flex: 3;
 			height: 100%;
 			border-left: 1px solid var(--background-modifier-border);
@@ -61,14 +61,14 @@
 			overflow: hidden;
 			min-width: 250px;
 
-			.soundscapesmymusic-middle-line1 {
+			.minstrel-mymusic-middle-line1 {
 				display: flex;
 				align-items: center;
 				justify-content: space-between;
 				font-size: 1em;
 				padding: 8px 8px 0 8px;
 
-				.soundscapesmymusic-middle-line1-button {
+				.minstrel-mymusic-middle-line1-button {
 					color: var(--text-muted);
 					background-color: transparent;
 					border: none;
@@ -84,37 +84,37 @@
 						color: var(--text-normal);
 					}
 
-					&.soundscapesmymusic-middle-line1-button--active {
+					&.minstrel-mymusic-middle-line1-button--active {
 						color: var(--text-accent);
 					}
 				}
 
-				.soundscapesmymusic-middle-line1-left {
+				.minstrel-mymusic-middle-line1-left {
 					width: 30px;
 				}
 
-				.soundscapesmymusic-middle-line1-title {
+				.minstrel-mymusic-middle-line1-title {
 					flex: 1;
 					text-align: center;
 					white-space: nowrap;
 					overflow: hidden;
 					position: relative;
 
-					&.soundscapesmymusic-middle-line1-title--scroll {
-						.soundscapesmymusic-middle-line1-title-text {
+					&.minstrel-mymusic-middle-line1-title--scroll {
+						.minstrel-mymusic-middle-line1-title-text {
 							display: inline-block;
 							animation: marquee 10s linear infinite;
 						}
 					}
 				}
 
-				.soundscapesmymusic-middle-line1-right {
+				.minstrel-mymusic-middle-line1-right {
 					width: 30px;
 					text-align: right;
 				}
 			}
 
-			.soundscapesmymusic-middle-line2 {
+			.minstrel-mymusic-middle-line2 {
 				display: flex;
 				align-items: center;
 				justify-content: space-between;
@@ -122,24 +122,24 @@
 				color: var(--text-muted);
 				padding: 0 8px;
 
-				.soundscapesmymusic-middle-line2-left {
+				.minstrel-mymusic-middle-line2-left {
 					width: 60px;
 				}
 
-				.soundscapesmymusic-middle-line2-artist {
+				.minstrel-mymusic-middle-line2-artist {
 					flex: 1;
 					text-align: center;
 					white-space: nowrap;
 					overflow: hidden;
 				}
 
-				.soundscapesmymusic-middle-line2-right {
+				.minstrel-mymusic-middle-line2-right {
 					width: 60px;
 					text-align: right;
 				}
 			}
 
-			.soundscapesmymusic-middle-seekbar {
+			.minstrel-mymusic-middle-seekbar {
 				width: 100%;
 				margin: 0;
 
@@ -150,7 +150,7 @@
 			}
 		}
 
-		.soundscapesmymusic-right {
+		.minstrel-mymusic-right {
 			flex: 2;
 			display: flex;
 			justify-content: end;

@@ -19,14 +19,6 @@ export function isMusicFile(file: TAbstractFile): file is TFile {
 	);
 }
 
-/**
- * Whether a vault path is the given folder or anywhere inside it. "/" (or "") is the vault root.
- */
-export function isPathInFolder(path: string, folderPath: string): boolean {
-	const folder = folderPath.replace(/\/+$/, "");
-	return folder === "" || path === folder || path.startsWith(`${folder}/`);
-}
-
 const getVaultMusicFiles = (app: App, folderPath: string): TFile[] => {
 	const folder = folderPath === "/" ? app.vault.getRoot() : app.vault.getAbstractFileByPath(folderPath);
 	

@@ -1,6 +1,6 @@
-.soundscapesmymusic {
-	.soundscapesmymusic-right {
-		.soundscapesmymusic-right-search {
+.minstrel-mymusic {
+	.minstrel-mymusic-right {
+		.minstrel-mymusic-right-search {
 			color: var(--text-muted);
 			position: relative;
 			display: flex;
@@ -10,8 +10,8 @@
 				color: var(--text-normal);
 			}
 
-			&:has(.soundscapesmymusic-right-search--active) {
-				.soundscapesmymusic-right-search-results {
+			&:has(.minstrel-mymusic-right-search--active) {
+				.minstrel-mymusic-right-search-results {
 					display: block;
 				}
 			}
@@ -26,13 +26,13 @@
 				align-items: center;
 			}
 
-			.soundscapesmymusic-right-search-input {
+			.minstrel-mymusic-right-search-input {
 				flex: 1;
 				width: 100%;
 				padding-left: 32px;
 			}
 
-			.soundscapesmymusic-right-search-results {
+			.minstrel-mymusic-right-search-results {
 				position: absolute;
 				top: 110%;
 				right: -25px;
@@ -48,13 +48,13 @@
 				overflow: auto;
 				display: none;
 
-				.soundscapesmymusic-right-search-results-message {
+				.minstrel-mymusic-right-search-results-message {
 					padding: 12px;
 					font-size: 1em;
 					color: var(--text-normal);
 				}
 
-				.soundscapesmymusic-right-search-results-result {
+				.minstrel-mymusic-right-search-results-result {
 					border-bottom: 1px solid var(--prompt-border-color);
 					padding: 12px;
 					cursor: pointer;
@@ -67,7 +67,7 @@
 						background-color: var(--background-modifier-hover);
 					}
 
-					&.soundscapesmymusic-right-search-results-result--selected {
+					&.minstrel-mymusic-right-search-results-result--selected {
 						background-color: var(--background-modifier-hover);
 
 						&:hover {
@@ -77,12 +77,12 @@
 						}
 					}
 
-					.soundscapesmymusic-right-search-results-result-line1 {
+					.minstrel-mymusic-right-search-results-result-line1 {
 						font-size: 1em;
 						color: var(--text-normal);
 					}
 
-					.soundscapesmymusic-right-search-results-result-line2 {
+					.minstrel-mymusic-right-search-results-result-line2 {
 						font-size: 0.8em;
 						color: var(--text-muted);
 					}

@@ -1,16 +1,10 @@
-import { PLAYER_STATE, SOUNDSCAPE_TYPE } from "./Enums";
+import { PLAYER_STATE } from "./Enums";
 
-export interface CustomSoundscape {
+/** A playlist the user created from a vault folder */
+export interface Playlist {
 	id: string;
 	name: string;
 	folder: string;
-}
-
-export interface Soundscape {
-	id: string;
-	name: string;
-	nowPlayingText: string;
-	type: SOUNDSCAPE_TYPE;
 }
 
 export interface LocalMusicFile {
@@ -20,19 +14,19 @@ export interface LocalMusicFile {
 	artist: string | undefined | null;
 	album: string | undefined | null;
 	duration: number | undefined | null;
-	/** File modified time when the metadata was read, used to skip unchanged files on re-index */
+	/** File modified time when the metadata was read. Used to tell whether the cached metadata is stale. */
 	mtime?: number;
-	/** File size when the metadata was read, used to skip unchanged files on re-index */
+	/** File size when the metadata was read. Used to tell whether the cached metadata is stale. */
 	size?: number;
 }
 
-export interface PlaybackTime {
-	currentTime?: number | undefined;
+export interface PlayerStatus {
+	currentTrack?: LocalMusicFile;
+	playerState: PLAYER_STATE;
+	/** Duration reported by the audio element, which can differ from the duration in the file's tags */
+	duration?: number;
 }
 
-export interface LocalPlayerState {
-	currentTrack?: LocalMusicFile | undefined;
-	playerState?: PLAYER_STATE | undefined;
-	/** Duration reported by the audio element, which can differ from the duration in the file's tags */
-	duration?: number | undefined;
+export interface PlaybackTime {
+	currentTime: number;
 }
