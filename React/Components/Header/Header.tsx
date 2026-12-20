@@ -12,6 +12,11 @@ const Header = () => {
 		localPlayerStateObservable?.getValue()
 	);
 	const titleElementRef = useRef<HTMLDivElement>(null);
+	// Prefer the duration reported by the audio element: the one from the file's tags can be missing or wrong
+	const duration =
+		localPlayerState.duration ||
+		localPlayerState.currentTrack?.duration ||
+		0;
 	const shouldScrollTitle = titleElementRef?.current
 		? titleElementRef?.current?.scrollWidth >
 		  titleElementRef?.current?.clientWidth
@@ -117,8 +122,11 @@ const Header = () => {
 							<div className="soundscapesmymusic-middle-line2-right">
 								-
 								{secondsToMinutesAndSeconds(
-									(localPlayerState.currentTrack.duration ||
-										0) - (localPlayerState.currentTime || 0)
+									Math.max(
+										duration -
+											(localPlayerState.currentTime || 0),
+										0
+									)
 								)}
 							</div>
 						</div>
@@ -128,16 +136,15 @@ const Header = () => {
 							max="100"
 							step="0.1"
 							value={
-								((localPlayerState.currentTime || 0) /
-									(localPlayerState.currentTrack.duration ||
-										0)) *
-								100
+								duration > 0
+									? ((localPlayerState.currentTime || 0) /
+											duration) *
+									  100
+									: 0
 							}
 							onChange={(e) =>
-								plugin?.seek(
-									(parseInt(e.target.value) / 100) *
-										(localPlayerState.currentTrack
-											?.duration || 0)
+								plugin?.seekToFraction(
+									parseFloat(e.target.value) / 100
 								)
 							}
 							className="soundscapesmymusic-middle-seekbar"

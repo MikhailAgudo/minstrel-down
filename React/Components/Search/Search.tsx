@@ -129,7 +129,7 @@ const Search = () => {
 								break;
 							case "Enter":
 								plugin?.changeMyMusicTrack(
-									searchResult[selectedResultIndex].fileName
+									searchResult[selectedResultIndex].fullPath
 								);
 								break;
 						}
@@ -152,13 +152,13 @@ const Search = () => {
 				)}
 				{searchResult.map((song, index) => (
 					<div
-						key={song.fileName}
+						key={song.fullPath}
 						className={`soundscapesmymusic-right-search-results-result ${
 							selectedResultIndex === index &&
 							"soundscapesmymusic-right-search-results-result--selected"
 						}`}
 						onClick={() =>
-							plugin?.changeMyMusicTrack(song.fileName)
+							plugin?.changeMyMusicTrack(song.fullPath)
 						}
 					>
 						<div className="soundscapesmymusic-right-search-results-result-line1">
