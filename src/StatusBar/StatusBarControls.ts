@@ -147,25 +147,15 @@ export default class StatusBarControls extends Component {
 	private showPlaylistMenu(event: MouseEvent) {
 		const { settings } = this.plugin;
 		const menu = new Menu();
-		const playlists = getPlayablePlaylists(settings);
 
-		playlists.forEach((playlist) => {
-			menu.addItem((item) =>
-				item
-					.setTitle(playlist.name)
-					.setChecked(playlist.id === settings.playlist)
-					.onClick(() => this.plugin.selectPlaylist(playlist.id))
-			);
-		});
-
-		if (playlists.length > 0) {
-			menu.addSeparator();
-		}
-		menu.addItem((item) =>
-			item
-				.setTitle(playlists.length > 0 ? "Edit playlists..." : "Add a playlist...")
-				.setIcon("settings")
-				.onClick(() => this.plugin.openSettings())
+		const hasPlaylists = this.addPlaylistItems(
+			menu,
+			settings.playlist,
+			(playlistId) => this.plugin.selectPlaylist(playlistId)
+		);
+		this.addSettingsItem(
+			menu,
+			hasPlaylists ? "Edit playlists..." : "Add a playlist..."
 		);
 
 		menu.showAtMouseEvent(event);
@@ -177,7 +167,6 @@ export default class StatusBarControls extends Component {
 	private showAmbienceMenu(event: MouseEvent) {
 		const { settings, ambiencePlayer } = this.plugin;
 		const menu = new Menu();
-		const playlists = getPlayablePlaylists(settings);
 
 		if (settings.ambiencePlaylist) {
 			const isPlaying = ambiencePlayer.isPlaying;
@@ -196,28 +185,51 @@ export default class StatusBarControls extends Component {
 			menu.addSeparator();
 		}
 
+		const hasPlaylists = this.addPlaylistItems(
+			menu,
+			settings.ambiencePlaylist,
+			(playlistId) => this.plugin.selectAmbience(playlistId)
+		);
+		this.addSettingsItem(
+			menu,
+			hasPlaylists ? "Ambience settings..." : "Add a playlist..."
+		);
+
+		menu.showAtMouseEvent(event);
+	}
+
+	/**
+	 * Adds one item per playable playlist, with the selected one checked, then a separator.
+	 * @returns whether there was any playlist to add
+	 */
+	private addPlaylistItems(
+		menu: Menu,
+		selectedId: string,
+		onPick: (playlistId: string) => void
+	): boolean {
+		const playlists = getPlayablePlaylists(this.plugin.settings);
 		playlists.forEach((playlist) => {
 			menu.addItem((item) =>
 				item
 					.setTitle(playlist.name)
-					.setChecked(playlist.id === settings.ambiencePlaylist)
-					.onClick(() => this.plugin.selectAmbience(playlist.id))
+					.setChecked(playlist.id === selectedId)
+					.onClick(() => onPick(playlist.id))
 			);
 		});
-
 		if (playlists.length > 0) {
 			menu.addSeparator();
 		}
+		return playlists.length > 0;
+	}
+
+	/** The last menu item, which opens the Minstrel settings */
+	private addSettingsItem(menu: Menu, title: string) {
 		menu.addItem((item) =>
 			item
-				.setTitle(
-					playlists.length > 0 ? "Ambience settings..." : "Add a playlist..."
-				)
+				.setTitle(title)
 				.setIcon("settings")
 				.onClick(() => this.plugin.openSettings())
 		);
-
-		menu.showAtMouseEvent(event);
 	}
 
 	private showAmbience() {

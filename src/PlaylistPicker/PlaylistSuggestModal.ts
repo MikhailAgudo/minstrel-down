@@ -1,10 +1,7 @@
 import { FuzzyMatch, FuzzySuggestModal } from "obsidian";
 import type MinstrelPlugin from "main";
 import { createPlaylist, getPlayablePlaylists } from "src/Playlists";
-import { Playlist } from "src/Types/Interfaces";
-
-/** Picks the music playlist, or the playlist that plays as ambience */
-export type PlaylistPickerMode = "music" | "ambience";
+import { Playlist, PlaylistRole } from "src/Types/Interfaces";
 
 /** Stands for "no ambience" in the ambience picker */
 const AMBIENCE_OFF = createPlaylist("", "Off (no ambience)");
@@ -14,14 +11,15 @@ const AMBIENCE_OFF = createPlaylist("", "Off (no ambience)");
  */
 export default class PlaylistSuggestModal extends FuzzySuggestModal<Playlist> {
 	private plugin: MinstrelPlugin;
-	private mode: PlaylistPickerMode;
+	/** Whether this picks the music playlist or the ambience */
+	private role: PlaylistRole;
 
-	constructor(plugin: MinstrelPlugin, mode: PlaylistPickerMode = "music") {
+	constructor(plugin: MinstrelPlugin, role: PlaylistRole = "music") {
 		super(plugin.app);
 		this.plugin = plugin;
-		this.mode = mode;
+		this.role = role;
 		this.setPlaceholder(
-			mode === "music"
+			role === "music"
 				? "Switch to playlist..."
 				: "Play as ambience..."
 		);
@@ -29,14 +27,14 @@ export default class PlaylistSuggestModal extends FuzzySuggestModal<Playlist> {
 	}
 
 	private get selectedId(): string {
-		return this.mode === "music"
+		return this.role === "music"
 			? this.plugin.settings.playlist
 			: this.plugin.settings.ambiencePlaylist;
 	}
 
 	getItems(): Playlist[] {
 		const playlists = getPlayablePlaylists(this.plugin.settings);
-		if (this.mode === "ambience" && this.plugin.settings.ambiencePlaylist) {
+		if (this.role === "ambience" && this.plugin.settings.ambiencePlaylist) {
 			return [...playlists, AMBIENCE_OFF];
 		}
 		return playlists;
@@ -57,7 +55,7 @@ export default class PlaylistSuggestModal extends FuzzySuggestModal<Playlist> {
 	}
 
 	onChooseItem(playlist: Playlist) {
-		if (this.mode === "music") {
+		if (this.role === "music") {
 			this.plugin.selectPlaylist(playlist.id);
 		} else {
 			this.plugin.selectAmbience(playlist.id);

@@ -1,5 +1,11 @@
 import { PLAYER_STATE } from "./Enums";
 
+/**
+ * What a playlist is playing as: the music, or the ambience that loops under it.
+ * The plugin has one library and one player for each.
+ */
+export type PlaylistRole = "music" | "ambience";
+
 /** A playlist the user created from one or more vault folders */
 export interface Playlist {
 	id: string;

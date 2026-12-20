@@ -57,6 +57,17 @@ export function findPlaylistByName(
 }
 
 /**
+ * Like findPlaylistByName(), but only finds a playlist that can be played (one with a folder).
+ */
+export function findPlayablePlaylistByName(
+	settings: PlaylistSettings,
+	nameOrId: string
+): Playlist | undefined {
+	const playlist = findPlaylistByName(settings, nameOrId);
+	return playlist && hasFolders(playlist) ? playlist : undefined;
+}
+
+/**
  * The folders a playlist plays from, trimmed, without empty entries. Empty when the playlist doesn't exist.
  */
 export function getPlaylistFolders(

@@ -97,6 +97,13 @@ function setSceneValue(scene: Scene, key: keyof Scene, rawValue: string) {
 }
 
 /**
+ * 'No playlist named "Tavern" or "Market".', for scenes whose names don't match a playlist.
+ */
+export function describeMissingPlaylists(names: string[]): string {
+	return `No playlist named ${names.map((name) => `"${name}"`).join(" or ")}.`;
+}
+
+/**
  * Default button text: "Tavern", "Tavern + Market", or "Ambience off".
  */
 export function describeScene(scene: Scene): string {

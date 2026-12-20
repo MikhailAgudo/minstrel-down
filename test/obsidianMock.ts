@@ -55,3 +55,11 @@ export function debounce<T extends unknown[], V>(
 }
 
 export const Platform = { isDesktopApp: true, isMobile: false };
+
+/** Records every notice, so tests can check what the user was told */
+export class Notice {
+	static messages: string[] = [];
+	constructor(message: string) {
+		Notice.messages.push(message);
+	}
+}

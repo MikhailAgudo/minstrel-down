@@ -1,6 +1,6 @@
-@use "React/Components/App/App";
-@use "React/Components/Header/Header";
-@use "React/Components/Search/Search";
+@use "src/SongList/Components/App/App";
+@use "src/SongList/Components/Header/Header";
+@use "src/SongList/Components/Search/Search";
 
 @keyframes marquee {
 	0% {
