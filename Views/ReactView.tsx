@@ -6,12 +6,12 @@ import { obsidianPluginContext } from "../React/Context/ObsidianPluginContext";
 import type MinstrelPlugin from "../main";
 
 /** Kept from earlier versions so views saved in the workspace still open */
-export const MY_MUSIC_VIEW_TYPE = "soundscapes-react-view";
+export const SONG_LIST_VIEW_TYPE = "soundscapes-react-view";
 
 /**
- * The My Music view: player controls, search and the full song list.
+ * The song list view: player controls, search and every song of the playing playlist.
  */
-export class MyMusicView extends ItemView {
+export class SongListView extends ItemView {
 	root: Root | null = null;
 	plugin: MinstrelPlugin;
 
@@ -21,11 +21,11 @@ export class MyMusicView extends ItemView {
 	}
 
 	getViewType() {
-		return MY_MUSIC_VIEW_TYPE;
+		return SONG_LIST_VIEW_TYPE;
 	}
 
 	getDisplayText() {
-		return "Minstrel: My Music";
+		return "Minstrel";
 	}
 
 	getIcon() {
@@ -39,7 +39,7 @@ export class MyMusicView extends ItemView {
 				<ReactApp />
 			</obsidianPluginContext.Provider>
 		);
-		this.containerEl.addClass("minstrel-mymusic");
+		this.containerEl.addClass("minstrel-songlist");
 	}
 
 	async onClose() {

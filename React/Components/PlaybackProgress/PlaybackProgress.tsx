@@ -39,7 +39,7 @@ export const SeekBar = ({ duration }: { duration: number }) => {
 			onChange={(e) =>
 				plugin.player.seekToFraction(parseFloat(e.target.value) / 100)
 			}
-			className="minstrel-mymusic-middle-seekbar"
+			className="minstrel-songlist-middle-seekbar"
 		/>
 	);
 };

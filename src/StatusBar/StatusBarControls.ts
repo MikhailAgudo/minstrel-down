@@ -1,6 +1,6 @@
-import { Component, setIcon } from "obsidian";
+import { Component, Menu, setIcon } from "obsidian";
 import type MinstrelPlugin from "main";
-import { MY_MUSIC_PLAYLIST_ID, customPlaylistId } from "src/Playlists";
+import { findPlaylist } from "src/Playlists";
 import { PLAYER_STATE } from "src/Types/Enums";
 import { PlayerStatus } from "src/Types/Interfaces";
 
@@ -12,9 +12,10 @@ export default class StatusBarControls extends Component {
 	private containerEl: HTMLElement;
 	private playButton: HTMLButtonElement;
 	private pauseButton: HTMLButtonElement;
-	private playlistSelect: HTMLSelectElement;
+	private playlistButton: HTMLButtonElement;
 	private nowPlayingRoot: HTMLDivElement;
 	private nowPlaying: HTMLDivElement;
+	private volumeIcons: HTMLDivElement;
 	private volumeMutedIcon: HTMLDivElement;
 	private volumeLowIcon: HTMLDivElement;
 	private volumeHighIcon: HTMLDivElement;
@@ -46,17 +47,12 @@ export default class StatusBarControls extends Component {
 		);
 		nextButton.onclick = () => this.plugin.player.next();
 
-		// The select is invisible and stretched over the button, so clicking the icon opens the native list
-		const playlistButton = this.createButton(
+		this.playlistButton = this.createButton(
 			"list-music",
 			"Change playlist",
 			"minstrel-statusbar-playlistbutton"
 		);
-		this.playlistSelect = playlistButton.createEl("select", {
-			cls: "minstrel-statusbar-playlistselect",
-		});
-		this.playlistSelect.onchange = () =>
-			this.plugin.changePlaylist(this.playlistSelect.value);
+		this.playlistButton.onclick = (event) => this.showPlaylistMenu(event);
 
 		this.nowPlayingRoot = containerEl.createDiv({
 			cls: "minstrel-statusbar-nowplaying",
@@ -65,18 +61,18 @@ export default class StatusBarControls extends Component {
 			cls: "minstrel-statusbar-nowplaying-text",
 		});
 
-		const volumeIcons = containerEl.createDiv({
+		this.volumeIcons = containerEl.createDiv({
 			cls: "minstrel-statusbar-volumeIcons",
 		});
-		this.volumeMutedIcon = volumeIcons.createDiv();
+		this.volumeMutedIcon = this.volumeIcons.createDiv();
 		setIcon(this.volumeMutedIcon, "volume-x");
-		this.volumeLowIcon = volumeIcons.createDiv();
+		this.volumeLowIcon = this.volumeIcons.createDiv();
 		setIcon(this.volumeLowIcon, "volume-1");
-		this.volumeHighIcon = volumeIcons.createDiv();
+		this.volumeHighIcon = this.volumeIcons.createDiv();
 		setIcon(this.volumeHighIcon, "volume-2");
 
 		this.volumeSlider = containerEl.createEl("input", {
-			attr: { type: "range", min: 0, max: 100 },
+			attr: { type: "range", min: 0, max: 100, "aria-label": "Volume" },
 		});
 	}
 
@@ -92,41 +88,21 @@ export default class StatusBarControls extends Component {
 		);
 
 		this.showStatus(this.plugin.player.status.get());
-		this.refreshPlaylistOptions();
-		this.updateScroll();
+		this.updateLayout();
 		this.showVolume(this.plugin.settings.volume);
 	}
 
 	/**
-	 * Fill the playlist picker with every playlist, and select the current one.
+	 * Apply the status bar settings: compact mode and title scrolling.
 	 */
-	refreshPlaylistOptions() {
-		this.playlistSelect.replaceChildren();
-
-		this.plugin.settings.playlists.forEach((playlist) => {
-			if (playlist.folder) {
-				this.playlistSelect.createEl("option", {
-					text: playlist.name,
-					value: customPlaylistId(playlist),
-				});
-			}
-		});
-
-		this.playlistSelect.createEl("option", {
-			text: "My Music",
-			value: MY_MUSIC_PLAYLIST_ID,
-		});
-
-		this.playlistSelect.value = this.plugin.settings.playlist;
-	}
-
-	/**
-	 * Scroll the song title or not, depending on the user's settings.
-	 */
-	updateScroll() {
+	updateLayout() {
+		const { compactStatusBar, scrollSongTitle } = this.plugin.settings;
+		this.nowPlayingRoot.toggle(!compactStatusBar);
+		this.volumeIcons.toggle(!compactStatusBar);
+		this.volumeSlider.toggle(!compactStatusBar);
 		this.nowPlayingRoot.toggleClass(
 			"minstrel-statusbar-nowplaying--noscroll",
-			!this.plugin.settings.scrollSongTitle
+			!scrollSongTitle
 		);
 	}
 
@@ -140,17 +116,57 @@ export default class StatusBarControls extends Component {
 		this.volumeHighIcon.toggle(volume > 50);
 	}
 
+	/**
+	 * Show the playlists in a menu at the button, with the playing one checked.
+	 */
+	private showPlaylistMenu(event: MouseEvent) {
+		const { settings } = this.plugin;
+		const menu = new Menu();
+		const playlists = settings.playlists.filter((playlist) => playlist.folder);
+
+		playlists.forEach((playlist) => {
+			menu.addItem((item) =>
+				item
+					.setTitle(playlist.name)
+					.setChecked(playlist.id === settings.playlist)
+					.onClick(() => this.plugin.selectPlaylist(playlist.id))
+			);
+		});
+
+		if (playlists.length > 0) {
+			menu.addSeparator();
+		}
+		menu.addItem((item) =>
+			item
+				.setTitle(playlists.length > 0 ? "Edit playlists..." : "Add a playlist...")
+				.setIcon("settings")
+				.onClick(() => this.plugin.openSettings())
+		);
+
+		menu.showAtMouseEvent(event);
+	}
+
 	private showStatus({ currentTrack, playerState }: PlayerStatus) {
 		const isPlaying = playerState === PLAYER_STATE.PLAYING;
 		this.playButton.toggle(!isPlaying);
 		this.pauseButton.toggle(isPlaying);
 
 		const artist = currentTrack?.artist ? ` - ${currentTrack.artist}` : "";
-		const text = currentTrack ? `${currentTrack.title}${artist}` : "";
-		this.nowPlaying.setText(text);
-		this.nowPlayingRoot.setAttr("aria-label", text);
+		const title = currentTrack ? `${currentTrack.title}${artist}` : "";
+		this.nowPlaying.setText(title);
+		this.nowPlayingRoot.setAttr("aria-label", title);
 
-		this.playlistSelect.value = this.plugin.settings.playlist;
+		// The playlist button's tooltip shows the playlist and song, which matters most in compact mode
+		const playlistName = findPlaylist(this.plugin.settings)?.name;
+		this.playlistButton.setAttr(
+			"aria-label",
+			[
+				playlistName ? `Playlist: ${playlistName}` : "Change playlist",
+				title ? `Now playing: ${title}` : "",
+			]
+				.filter(Boolean)
+				.join("\n")
+		);
 	}
 
 	private createButton(icon: string, label: string, cls?: string) {

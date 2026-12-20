@@ -8,10 +8,10 @@ Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-s
 
 - **Playlists from folders.** Each playlist plays the music files in a folder, including its subfolders. Supported formats are MP3, FLAC and OGG.
 - **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs, and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
-- **Status bar player.** Play, pause, skip, switch playlists, see what's playing and change the volume from the status bar.
-- **My Music view.** A full song list with search, a seek bar and shuffle toggle for your My Music folder. Open it from the ribbon icon while My Music is selected.
+- **Status bar player.** Play, pause, skip, pick a playlist, see what's playing and change the volume from the status bar. A compact mode shows only the buttons.
+- **Song list.** Every song of the playing playlist, with search and a seek bar. Open it from the music ribbon icon or the "Open song list" command.
 - **Stays in sync.** Playlists update by themselves when you add, remove, rename or move music files and folders in the vault.
-- **Commands.** "Play/Pause current track", "Go to next track" and "Go to previous track" can be bound to hotkeys.
+- **Commands.** "Play/Pause current track", "Go to next track", "Go to previous track", "Switch playlist", "Toggle shuffle" and "Open song list" can be bound to hotkeys.
 
 Planned: an ambience layer that plays alongside the music (for example market chatter under bard music).
 
@@ -29,10 +29,11 @@ Minstrel needs Obsidian 1.4.10 or later on desktop.
 
 In **Settings → Minstrel**:
 
-- **Playlist** chooses what to play. **Autoplay** starts it when Obsidian opens.
-- **Playlists → Add playlist** creates a playlist from a folder. Start typing the folder name and pick it from the suggestions.
-- **My Music → Music folder** sets the folder for the My Music view.
-- **Re-index playlist** re-reads the playing folder if a playlist ever looks out of date.
+- **Add playlist** creates a playlist from a folder. Start typing the folder name and pick it from the suggestions; the editor tells you how many music files the folder has. Each playlist has **Play**, **Edit** and **Remove** buttons.
+- **Shuffle** and **Autoplay** (start playing when Obsidian opens) are under Playback, with **Re-index playlist** for when a playlist ever looks out of date.
+- **Compact** and **Scroll song title** change how the status bar looks.
+
+Switch playlists by clicking the playlist icon in the status bar, or with the "Switch playlist" command.
 
 Song titles, artists and albums come from the files' tags, and fall back to the file name.
 
@@ -56,9 +57,10 @@ How the code is organized:
 | `src/Library/` | Indexes playlist folders, caches song metadata in `metadata-cache.json` and follows vault changes. |
 | `src/Player/` | The audio player and the shuffle queue. |
 | `src/StatusBar/` | The status bar mini player. |
+| `src/PlaylistPicker/` | The "Switch playlist" search. |
 | `src/Settings/` | The settings tab, settings defaults and migrations from older versions. |
 | `src/Playlists.ts` | Helpers for playlist ids and folders. |
-| `React/`, `Views/` | The My Music view. |
+| `React/`, `Views/` | The song list view. |
 | `test/` | Unit tests. |
 
 When the shape of the saved settings changes, bump `SETTINGS_VERSION` in `src/Settings/settingsData.ts` and add a step to `migrateSettings()`, with a test.

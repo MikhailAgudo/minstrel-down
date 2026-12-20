@@ -1,12 +1,10 @@
-import { Debouncer, Plugin, WorkspaceLeaf, debounce } from "obsidian";
-import { MY_MUSIC_VIEW_TYPE, MyMusicView } from "./Views/ReactView";
+import { Debouncer, Notice, Plugin, WorkspaceLeaf, debounce } from "obsidian";
+import { SONG_LIST_VIEW_TYPE, SongListView } from "./Views/ReactView";
 import Library from "src/Library/Library";
 import Player from "src/Player/Player";
 import StatusBarControls from "src/StatusBar/StatusBarControls";
-import {
-	MY_MUSIC_PLAYLIST_ID,
-	renameFolderInPlaylists,
-} from "src/Playlists";
+import PlaylistSuggestModal from "src/PlaylistPicker/PlaylistSuggestModal";
+import { renameFolderInPlaylists } from "src/Playlists";
 import {
 	MinstrelSettings,
 	migrateSettings,
@@ -30,7 +28,7 @@ if (process.env.NODE_ENV === "development") {
  * - `library` keeps the selected playlist's songs in sync with the vault,
  * - `player` plays them,
  * - `statusBar` is the mini player,
- * - the My Music view (React) and the settings tab read and change state through this class.
+ * - the song list view (React) and the settings tab read and change state through this class.
  */
 export default class MinstrelPlugin extends Plugin {
 	settings!: MinstrelSettings;
@@ -39,7 +37,6 @@ export default class MinstrelPlugin extends Plugin {
 	library!: Library;
 	player!: Player;
 	statusBar!: StatusBarControls;
-	private ribbonButton!: HTMLElement;
 	private saveSettingsSoon!: Debouncer<[], Promise<void>>;
 
 	async onload() {
@@ -61,15 +58,12 @@ export default class MinstrelPlugin extends Plugin {
 		}
 
 		this.registerView(
-			MY_MUSIC_VIEW_TYPE,
-			(leaf) => new MyMusicView(this, leaf)
+			SONG_LIST_VIEW_TYPE,
+			(leaf) => new SongListView(this, leaf)
 		);
-		this.ribbonButton = this.addRibbonIcon(
-			"music",
-			"Minstrel: My Music",
-			() => this.openMyMusicView()
+		this.addRibbonIcon("music", "Minstrel: Open song list", () =>
+			this.openSongListView()
 		);
-		this.updateRibbonButton();
 
 		this.addSettingTab(new MinstrelSettingsTab(this.app, this));
 		this.addCommands();
@@ -77,7 +71,7 @@ export default class MinstrelPlugin extends Plugin {
 		// Wait for the vault to finish loading before reading it
 		this.app.workspace.onLayoutReady(async () => {
 			this.library.registerVaultEvents();
-			await this.library.refresh({ notify: false });
+			await this.library.refresh("background");
 
 			const tracks = this.library.tracks.get();
 			const savedTrackPath =
@@ -113,22 +107,41 @@ export default class MinstrelPlugin extends Plugin {
 			name: "Play/Pause current track",
 			callback: () => this.player.togglePlay(),
 		});
+
+		this.addCommand({
+			id: "switch-playlist",
+			name: "Switch playlist",
+			callback: () => new PlaylistSuggestModal(this).open(),
+		});
+
+		this.addCommand({
+			id: "toggle-shuffle",
+			name: "Toggle shuffle",
+			callback: () => {
+				this.setShuffle(!this.settings.shuffle);
+				new Notice(
+					`Minstrel: Shuffle ${this.settings.shuffle ? "on" : "off"}`
+				);
+			},
+		});
+
+		this.addCommand({
+			id: "open-song-list",
+			name: "Open song list",
+			callback: () => this.openSongListView(),
+		});
 	}
 
 	/**
 	 * Switch to another playlist, index it, and start it from a random track (or the first, without shuffle).
-	 * @param playlistId MY_MUSIC, or `CUSTOM_<id>`
+	 * @param playlistId a playlist's id, or "" for none
 	 * @param autoplay whether to start playing right away
 	 */
 	async changePlaylist(playlistId: string, autoplay = true) {
 		this.settings.playlist = playlistId;
-		this.updateRibbonButton();
-		this.statusBar.refreshPlaylistOptions();
-		this.saveSettingsSoon();
+		this.saveSettings();
 
-		await this.library.refresh({
-			notify: playlistId === MY_MUSIC_PLAYLIST_ID,
-		});
+		await this.library.refresh("switch");
 
 		// The user may have picked yet another playlist while this one was indexing
 		if (this.settings.playlist === playlistId) {
@@ -137,21 +150,36 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * Re-index the selected playlist because the user asked to, with progress notices.
+	 * Play a playlist picked from the status bar menu or the "Switch playlist" command.
+	 * Picking the playlist that's already selected resumes it instead of starting over.
 	 */
-	reindexNow() {
-		return this.library.refresh({ notify: true });
+	selectPlaylist(playlistId: string) {
+		if (playlistId === this.settings.playlist) {
+			this.player.play();
+			return;
+		}
+		this.changePlaylist(playlistId);
 	}
 
 	/**
-	 * The My Music folder changed: re-index it if it's playing, and load its first track without playing.
+	 * Re-index the selected playlist because the user asked to, with progress notices.
 	 */
-	async onMyMusicFolderChanged() {
-		if (this.settings.playlist !== MY_MUSIC_PLAYLIST_ID) {
-			return;
-		}
-		await this.library.refresh({ notify: true });
-		this.player.startPlaylist(false);
+	reindexNow() {
+		return this.library.refresh("manual");
+	}
+
+	/**
+	 * Open the Minstrel tab of Obsidian's settings.
+	 */
+	openSettings() {
+		// Not part of the public API, but widely used by plugins to open their own settings tab
+		const setting = (
+			this.app as unknown as {
+				setting?: { open(): void; openTabById(id: string): void };
+			}
+		).setting;
+		setting?.open();
+		setting?.openTabById(this.manifest.id);
 	}
 
 	/**
@@ -187,30 +215,24 @@ export default class MinstrelPlugin extends Plugin {
 		this.saveSettingsSoon();
 	}
 
-	toggleShuffle() {
-		this.settings.shuffle = !this.settings.shuffle;
+	setShuffle(shuffle: boolean) {
+		this.settings.shuffle = shuffle;
 		this.player.resetShuffle();
 		this.saveSettings();
 	}
 
-	private updateRibbonButton() {
-		this.ribbonButton.toggle(
-			this.settings.playlist === MY_MUSIC_PLAYLIST_ID
-		);
-	}
-
-	async openMyMusicView() {
+	async openSongListView() {
 		const { workspace } = this.app;
 
 		let leaf: WorkspaceLeaf | null = null;
-		const leaves = workspace.getLeavesOfType(MY_MUSIC_VIEW_TYPE);
+		const leaves = workspace.getLeavesOfType(SONG_LIST_VIEW_TYPE);
 
 		if (leaves.length > 0) {
 			leaf = leaves[0];
 		} else {
 			leaf = workspace.getLeaf(true);
 			await leaf.setViewState({
-				type: MY_MUSIC_VIEW_TYPE,
+				type: SONG_LIST_VIEW_TYPE,
 				active: true,
 			});
 		}

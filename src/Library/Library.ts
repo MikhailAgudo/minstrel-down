@@ -1,7 +1,7 @@
 import { Component, Debouncer, Notice, TAbstractFile, TFolder, debounce } from "obsidian";
 import type MinstrelPlugin from "main";
 import MetadataCache from "src/Library/MetadataCache";
-import { MY_MUSIC_PLAYLIST_ID, getPlaylistFolder } from "src/Playlists";
+import { findPlaylist, getPlaylistFolder } from "src/Playlists";
 import { LocalMusicFile } from "src/Types/Interfaces";
 import getVaultMusicFiles, { isMusicFile } from "src/Utils/getAllMusicFiles";
 import { isPathInFolder } from "src/Utils/paths";
@@ -19,6 +19,20 @@ const INDEX_CONCURRENCY = 4;
 const REFRESH_DELAY = 2000;
 
 /**
+ * Why a refresh runs, which decides what the user is told:
+ * - background: nothing (vault changes, startup)
+ * - switch: only a problem, such as an empty folder (the user picked a playlist)
+ * - manual: progress and the result (the user asked to re-index)
+ */
+export type RefreshReason = "background" | "switch" | "manual";
+
+const REASON_PRIORITY: Record<RefreshReason, number> = {
+	background: 0,
+	switch: 1,
+	manual: 2,
+};
+
+/**
  * The songs of the selected playlist, kept in sync with the vault.
  */
 export default class Library extends Component {
@@ -31,7 +45,7 @@ export default class Library extends Component {
 	private running: { playlistId: string; promise: Promise<void> } | null =
 		null;
 	private queued: Promise<void> | null = null;
-	private notify = false;
+	private reason: RefreshReason = "background";
 
 	constructor(plugin: MinstrelPlugin) {
 		super();
@@ -45,7 +59,7 @@ export default class Library extends Component {
 			}/metadata-cache.json`
 		);
 		this.refreshSoon = debounce(
-			() => this.refresh({ notify: false }),
+			() => this.refresh("background"),
 			REFRESH_DELAY,
 			true
 		);
@@ -69,10 +83,12 @@ export default class Library extends Component {
 	 * Re-index the selected playlist's folder. Only new or changed files are parsed; the rest come from the
 	 * metadata cache. The track that's playing isn't interrupted.
 	 *
-	 * @param notify show progress notices. Used when the user asked for it; background refreshes are quiet.
+	 * @param reason decides which notices are shown (see RefreshReason)
 	 */
-	refresh({ notify }: { notify: boolean }): Promise<void> {
-		this.notify = this.notify || notify;
+	refresh(reason: RefreshReason): Promise<void> {
+		if (REASON_PRIORITY[reason] > REASON_PRIORITY[this.reason]) {
+			this.reason = reason;
+		}
 		const playlistId = this.plugin.settings.playlist;
 
 		// Already indexing this playlist: run once more when it's done, so changes made meanwhile are picked up.
@@ -81,7 +97,7 @@ export default class Library extends Component {
 			if (!this.queued) {
 				this.queued = this.running.promise.then(() => {
 					this.queued = null;
-					return this.refresh({ notify: false });
+					return this.refresh("background");
 				});
 			}
 			return this.queued;
@@ -90,7 +106,7 @@ export default class Library extends Component {
 		const promise: Promise<void> = this.index(playlistId).finally(() => {
 			if (this.running?.promise === promise) {
 				this.running = null;
-				this.notify = false;
+				this.reason = "background";
 			}
 		});
 		this.running = { playlistId, promise };
@@ -98,21 +114,21 @@ export default class Library extends Component {
 	}
 
 	private async index(playlistId: string) {
+		const playlist = findPlaylist(this.plugin.settings, playlistId);
 		const folder = getPlaylistFolder(this.plugin.settings, playlistId);
-		const isMyMusic = playlistId === MY_MUSIC_PLAYLIST_ID;
 
-		if (folder === null) {
-			if (isMyMusic && this.notify) {
+		if (!playlist || folder === null) {
+			if (this.reason !== "background") {
 				new Notice(
-					"Minstrel: Set the music folder in settings to use My Music."
+					"Minstrel: Add a playlist in the Minstrel settings to start playing music."
 				);
 			}
 			this.tracks.set([]);
 			return;
 		}
 
-		if (this.notify) {
-			new Notice("Minstrel: Indexing music files...");
+		if (this.reason === "manual") {
+			new Notice(`Minstrel: Indexing "${playlist.name}"...`);
 		}
 
 		const songs = await this.indexFolder(folder);
@@ -124,13 +140,14 @@ export default class Library extends Component {
 
 		this.tracks.set(songs);
 
-		if (this.notify) {
+		if (songs.length === 0 && this.reason !== "background") {
 			new Notice(
-				`Minstrel: Indexing complete. ${songs.length} songs were indexed.`
+				`Minstrel: No music files were found in "${folder}" for the playlist "${playlist.name}".`
 			);
-			if (songs.length === 0) {
-				new Notice(`Minstrel: No music files were found in ${folder}.`);
-			}
+		} else if (this.reason === "manual") {
+			new Notice(
+				`Minstrel: "${playlist.name}" has ${songs.length} songs.`
+			);
 		}
 	}
 

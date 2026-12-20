@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_SETTINGS,
+	MY_MUSIC_PLAYLIST_ID,
 	SETTINGS_VERSION,
 	migrateSettings,
 } from "src/Settings/settingsData";
@@ -34,21 +35,64 @@ describe("migrateSettings", () => {
 		expect(result.settings).toEqual({
 			...DEFAULT_SETTINGS,
 			settingsVersion: SETTINGS_VERSION,
-			playlist: "CUSTOM_tavern",
+			playlist: "tavern",
 			playlists: [
 				{ id: "tavern", name: "Tavern", folder: "Music/Tavern" },
+				{ id: MY_MUSIC_PLAYLIST_ID, name: "My Music", folder: "Music" },
 			],
 			shuffle: false,
-			myMusicFolderPath: "Music",
 			volume: 60,
 		});
 		expect(result.settings).not.toHaveProperty("myMusicIndex");
+		expect(result.settings).not.toHaveProperty("myMusicFolderPath");
 		expect(result.settings).not.toHaveProperty("reindexFrequency");
+	});
+
+	it("turns My Music into a regular playlist (version 1)", () => {
+		const result = migrateSettings({
+			settingsVersion: 1,
+			playlist: "MY_MUSIC",
+			playlists: [{ id: "a", name: "A", folder: "A" }],
+			myMusicFolderPath: "Music",
+			shuffle: true,
+		});
+		expect(result.changed).toBe(true);
+		expect(result.settings.playlist).toBe(MY_MUSIC_PLAYLIST_ID);
+		expect(result.settings.playlists).toEqual([
+			{ id: "a", name: "A", folder: "A" },
+			{ id: MY_MUSIC_PLAYLIST_ID, name: "My Music", folder: "Music" },
+		]);
+	});
+
+	it("selects custom playlists by their plain id (version 1)", () => {
+		const result = migrateSettings({
+			settingsVersion: 1,
+			playlist: "CUSTOM_a",
+			playlists: [{ id: "a", name: "A", folder: "A" }],
+			myMusicFolderPath: "",
+		});
+		expect(result.settings.playlist).toBe("a");
+		expect(result.settings.playlists).toHaveLength(1);
+	});
+
+	it("falls back when My Music had no folder", () => {
+		expect(
+			migrateSettings({ settingsVersion: 1, playlist: "MY_MUSIC" }).settings
+				.playlist
+		).toBe("");
+		expect(
+			migrateSettings({
+				settingsVersion: 1,
+				playlist: "MY_MUSIC",
+				playlists: [{ id: "a", name: "A", folder: "A" }],
+			}).settings.playlist
+		).toBe("a");
 	});
 
 	it("prefers the saved track path over the old track position", () => {
 		const result = migrateSettings({
 			soundscape: "MY_MUSIC",
+			myMusicFolderPath: "Music",
 			currentTrackIndex: 3,
 			currentTrackPath: "Music/a.mp3",
 		});
@@ -57,21 +101,19 @@ describe("migrateSettings", () => {
 	});
 
 	it("replaces a playlist that no longer exists", () => {
-		expect(migrateSettings({ soundscape: "lofi" }).settings.playlist).toBe(
-			"MY_MUSIC"
-		);
+		expect(migrateSettings({ soundscape: "lofi" }).settings.playlist).toBe("");
 		expect(
 			migrateSettings({
 				soundscape: "CUSTOM_gone",
 				customSoundscapes: [{ id: "a", name: "A", folder: "A" }],
 			}).settings.playlist
-		).toBe("CUSTOM_a");
+		).toBe("a");
 	});
 
 	it("leaves current settings alone", () => {
 		const settings = {
 			...DEFAULT_SETTINGS,
-			playlist: "CUSTOM_a",
+			playlist: "a",
 			playlists: [{ id: "a", name: "A", folder: "A" }],
 		};
 		const result = migrateSettings(settings);
