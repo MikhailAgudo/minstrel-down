@@ -1,7 +1,11 @@
 import { MarkdownRenderChild, setIcon } from "obsidian";
 import type MinstrelPlugin from "main";
 import { findPlaylistByName } from "src/Playlists";
-import { describeScene, parseSceneBlock } from "src/Scenes/scene";
+import {
+	describeMissingPlaylists,
+	describeScene,
+	parseSceneBlock,
+} from "src/Scenes/scene";
 
 /**
  * Renders a ```minstrel code block as a button that starts its playlist and ambience.
@@ -23,7 +27,7 @@ export default class SceneButton extends MarkdownRenderChild {
 
 		if (errors.length > 0) {
 			root.addClass("minstrel-scene--error");
-			root.createDiv({ text: "Minstrel button" , cls: "minstrel-scene-title"});
+			root.createDiv({ text: "Minstrel button", cls: "minstrel-scene-title" });
 			errors.forEach((error) => root.createDiv({ text: error }));
 			return;
 		}
@@ -45,24 +49,33 @@ export default class SceneButton extends MarkdownRenderChild {
 				: undefined;
 
 			const missing = [
-				scene.playlist && !playlist ? `"${scene.playlist}"` : "",
-				scene.ambience && !ambience ? `"${scene.ambience}"` : "",
+				scene.playlist && !playlist ? scene.playlist : "",
+				scene.ambience && !ambience ? scene.ambience : "",
 			].filter(Boolean);
 			problemEl.setText(
 				missing.length > 0
-					? `No playlist named ${missing.join(" or ")}. Check the names in the Minstrel settings.`
+					? `${describeMissingPlaylists(missing)} Check the names in the Minstrel settings.`
 					: ""
 			);
 			problemEl.toggle(missing.length > 0);
 
-			const isActive =
-				missing.length === 0 &&
-				(!scene.playlist || playlist?.id === settings.playlist) &&
-				(scene.ambience === undefined ||
-					(scene.ambience === null
-						? !settings.ambiencePlaylist
-						: ambience?.id === settings.ambiencePlaylist));
-			button.toggleClass("is-active", isActive);
+			// Highlight the button while what it starts is what's selected
+			const playlistMatches =
+				!scene.playlist || playlist?.id === settings.playlist;
+			let ambienceMatches: boolean;
+			if (scene.ambience === undefined) {
+				// The button leaves the ambience alone
+				ambienceMatches = true;
+			} else if (scene.ambience === null) {
+				// The button turns the ambience off
+				ambienceMatches = !settings.ambiencePlaylist;
+			} else {
+				ambienceMatches = ambience?.id === settings.ambiencePlaylist;
+			}
+			button.toggleClass(
+				"is-active",
+				missing.length === 0 && playlistMatches && ambienceMatches
+			);
 		};
 
 		this.register(this.plugin.settingsStore.subscribe(update));

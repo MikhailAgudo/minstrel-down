@@ -7,6 +7,7 @@ import {
 	WorkspaceLeaf,
 	debounce,
 } from "obsidian";
+import { PlaylistCommands, registerCommands } from "src/Commands/commands";
 import { SONG_LIST_VIEW_TYPE, SongListView } from "src/SongList/SongListView";
 import Library from "src/Library/Library";
 import MetadataCache from "src/Library/MetadataCache";
@@ -16,19 +17,20 @@ import StatusBarControls from "src/StatusBar/StatusBarControls";
 import PlaylistSuggestModal from "src/PlaylistPicker/PlaylistSuggestModal";
 import {
 	clampVolume,
-	findPlaylistByName,
-	getPlayablePlaylists,
+	findPlayablePlaylistByName,
 	getPlaylistVolumeFraction,
-	isValidPlaylistId,
 	renameFolderInPlaylists,
 } from "src/Playlists";
+import { handleMinstrelLink } from "src/Scenes/links";
 import SceneButton from "src/Scenes/SceneButton";
-import { Scene, sceneFromParams } from "src/Scenes/scene";
+import { Scene, describeMissingPlaylists } from "src/Scenes/scene";
 import {
 	MinstrelSettings,
 	migrateSettings,
 } from "src/Settings/settingsData";
 import { MinstrelSettingsTab } from "src/Settings/Settings";
+import { openPluginSettings } from "src/Utils/obsidianInternals";
+import { LocalMusicFile } from "src/Types/Interfaces";
 import Store from "src/Utils/Store";
 
 /**
@@ -40,14 +42,6 @@ if (process.env.NODE_ENV === "development") {
 		"change",
 		() => location.reload()
 	);
-}
-
-/** How much the volume commands change the volume */
-const VOLUME_STEP = 5;
-
-/** Not part of the public API: used to drop the command of a removed playlist */
-interface CommandRegistry {
-	commands?: { removeCommand?(id: string): void };
 }
 
 /**
@@ -71,8 +65,8 @@ export default class MinstrelPlugin extends Plugin {
 	muted = false;
 	private metadataCache!: MetadataCache;
 	private saveSettingsSoon!: Debouncer<[], Promise<void>>;
-	/** "Play playlist: ..." commands, by command id, with the name they were registered with */
-	private playlistCommands = new Map<string, string>();
+	/** One "Play playlist: ..." command per playlist */
+	private playlistCommands = new PlaylistCommands(this);
 
 	async onload() {
 		const { settings, legacyIndex, legacyTrackIndex, changed } =
@@ -81,20 +75,45 @@ export default class MinstrelPlugin extends Plugin {
 		this.settingsStore = new Store({ ...settings });
 		this.saveSettingsSoon = debounce(() => this.saveSettings(), 500, true);
 
-		// Song metadata lives in its own cache file rather than in data.json, so saving settings stays cheap.
-		// The first time, it's filled from the index older versions kept in data.json.
+		await this.loadMetadataCache(legacyIndex);
+		this.createMusicPlayer();
+		this.createAmbiencePlayer();
+		this.statusBar = this.addChild(
+			new StatusBarControls(this, this.addStatusBarItem())
+		);
+
+		if (changed) {
+			await this.saveSettings();
+		}
+
+		this.registerUi();
+
+		// Wait for the vault to finish loading before reading it
+		this.app.workspace.onLayoutReady(async () => {
+			this.registerVaultEvents();
+			await this.restorePlayback(legacyTrackIndex);
+		});
+	}
+
+	/**
+	 * Song metadata lives in its own cache file rather than in data.json, so saving settings stays cheap.
+	 * The first time, it's filled from the index older versions kept in data.json.
+	 */
+	private async loadMetadataCache(legacyIndex: LocalMusicFile[]) {
+		const pluginDir =
+			this.manifest.dir ??
+			`${this.app.vault.configDir}/plugins/${this.manifest.id}`;
 		this.metadataCache = new MetadataCache(
 			this.app,
-			`${
-				this.manifest.dir ??
-				`${this.app.vault.configDir}/plugins/${this.manifest.id}`
-			}/metadata-cache.json`
+			`${pluginDir}/metadata-cache.json`
 		);
 		if (!(await this.metadataCache.load())) {
 			this.metadataCache.seed(legacyIndex);
 		}
 		this.register(() => this.metadataCache.flush());
+	}
 
+	private createMusicPlayer() {
 		this.library = this.addChild(
 			new Library({
 				app: this.app,
@@ -114,8 +133,11 @@ export default class MinstrelPlugin extends Plugin {
 				onTrackChanged: () => this.onTrackChanged(),
 			})
 		);
+		// Media keys and the system media overlay control the music, not the ambience
 		this.addChild(new MediaSessionControls(this.player));
+	}
 
+	private createAmbiencePlayer() {
 		this.ambienceLibrary = this.addChild(
 			new Library({
 				app: this.app,
@@ -137,15 +159,12 @@ export default class MinstrelPlugin extends Plugin {
 				noticeSuffix: " (ambience)",
 			})
 		);
+	}
 
-		this.statusBar = this.addChild(
-			new StatusBarControls(this, this.addStatusBarItem())
-		);
-
-		if (changed) {
-			await this.saveSettings();
-		}
-
+	/**
+	 * The song list view, ribbon icon, settings tab, commands, note buttons and links.
+	 */
+	private registerUi() {
 		this.registerView(
 			SONG_LIST_VIEW_TYPE,
 			(leaf) => new SongListView(this, leaf)
@@ -155,8 +174,8 @@ export default class MinstrelPlugin extends Plugin {
 		);
 
 		this.addSettingTab(new MinstrelSettingsTab(this.app, this));
-		this.addCommands();
-		this.syncPlaylistCommands();
+		registerCommands(this);
+		this.playlistCommands.sync();
 
 		// ```minstrel code blocks become buttons that start a playlist and ambience
 		this.registerMarkdownCodeBlockProcessor("minstrel", (source, el, ctx) => {
@@ -164,166 +183,36 @@ export default class MinstrelPlugin extends Plugin {
 		});
 		// obsidian://minstrel?playlist=Tavern&ambience=Market, for links, launchers and Stream Deck buttons
 		this.registerObsidianProtocolHandler("minstrel", (params) =>
-			this.handleLink(params)
+			handleMinstrelLink(this, params)
 		);
+	}
 
-		// Wait for the vault to finish loading before reading it
-		this.app.workspace.onLayoutReady(async () => {
-			this.registerVaultEvents();
-			await Promise.all([
-				this.library.refresh("background"),
-				this.ambienceLibrary.refresh("background"),
-			]);
+	/**
+	 * Index both playlists, then load the track that was playing last time, and play if autoplay is on.
+	 * @param legacyTrackIndex the saved track's position, from versions that didn't save its path
+	 */
+	private async restorePlayback(legacyTrackIndex: number | undefined) {
+		await Promise.all([
+			this.library.refresh("background"),
+			this.ambienceLibrary.refresh("background"),
+		]);
 
-			const tracks = this.library.tracks.get();
-			const savedTrackPath =
-				this.settings.currentTrackPath ??
-				(legacyTrackIndex !== undefined
-					? tracks[legacyTrackIndex]?.fullPath
-					: undefined);
-			this.player.restore(savedTrackPath, this.settings.autoplay);
-			if (this.settings.ambiencePlaylist) {
-				this.ambiencePlayer.startPlaylist(
-					this.settings.autoplay && this.settings.ambiencePlaying
-				);
-			}
-		});
+		const savedTrackPath =
+			this.settings.currentTrackPath ??
+			(legacyTrackIndex !== undefined
+				? this.library.tracks.get()[legacyTrackIndex]?.fullPath
+				: undefined);
+		this.player.restore(savedTrackPath, this.settings.autoplay);
+		if (this.settings.ambiencePlaylist) {
+			this.ambiencePlayer.startPlaylist(
+				this.settings.autoplay && this.settings.ambiencePlaying
+			);
+		}
 	}
 
 	onunload() {
 		// Write any pending change (such as the current track) before unloading
 		this.saveSettingsSoon.run();
-	}
-
-	private addCommands() {
-		// These ids are kept from earlier versions so existing hotkeys keep working
-		this.addCommand({
-			id: "go-to-next-track",
-			name: "Go to next track",
-			callback: () => this.player.next(),
-		});
-
-		this.addCommand({
-			id: "go-to-previous-track",
-			name: "Go to previous track",
-			callback: () => this.player.previous(),
-		});
-
-		this.addCommand({
-			id: "Play/Pause",
-			name: "Play/Pause current track",
-			callback: () => this.player.togglePlay(),
-		});
-
-		this.addCommand({
-			id: "switch-playlist",
-			name: "Switch playlist",
-			callback: () => new PlaylistSuggestModal(this).open(),
-		});
-
-		this.addCommand({
-			id: "toggle-shuffle",
-			name: "Toggle shuffle",
-			callback: () => {
-				this.setShuffle(!this.settings.shuffle);
-				new Notice(
-					`Minstrel: Shuffle ${this.settings.shuffle ? "on" : "off"}`
-				);
-			},
-		});
-
-		this.addCommand({
-			id: "open-song-list",
-			name: "Open song list",
-			callback: () => this.openSongListView(),
-		});
-
-		this.addCommand({
-			id: "volume-up",
-			name: "Volume up",
-			callback: () => this.changeVolume(VOLUME_STEP),
-		});
-
-		this.addCommand({
-			id: "volume-down",
-			name: "Volume down",
-			callback: () => this.changeVolume(-VOLUME_STEP),
-		});
-
-		this.addCommand({
-			id: "toggle-mute",
-			name: "Mute/Unmute music and ambience",
-			callback: () => {
-				this.setMuted(!this.muted);
-				new Notice(this.muted ? "Minstrel: Muted" : "Minstrel: Unmuted");
-			},
-		});
-
-		this.addCommand({
-			id: "switch-ambience",
-			name: "Switch ambience",
-			callback: () => new PlaylistSuggestModal(this, "ambience").open(),
-		});
-
-		this.addCommand({
-			id: "toggle-ambience",
-			name: "Play/Pause ambience",
-			callback: () => this.toggleAmbience(),
-		});
-
-		this.addCommand({
-			id: "stop-ambience",
-			name: "Turn off ambience",
-			callback: () => this.changeAmbience(""),
-		});
-
-		this.addCommand({
-			id: "ambience-volume-up",
-			name: "Ambience volume up",
-			callback: () =>
-				this.setAmbienceVolume(this.settings.ambienceVolume + VOLUME_STEP, true),
-		});
-
-		this.addCommand({
-			id: "ambience-volume-down",
-			name: "Ambience volume down",
-			callback: () =>
-				this.setAmbienceVolume(this.settings.ambienceVolume - VOLUME_STEP, true),
-		});
-	}
-
-	/**
-	 * Keeps one "Play playlist: <name>" command per playlist, so each can have its own hotkey.
-	 * Called whenever settings are saved, since playlists may have been added, renamed or removed.
-	 */
-	private syncPlaylistCommands() {
-		const wanted = new Map(
-			getPlayablePlaylists(this.settings).map((playlist) => [
-				`play-playlist-${playlist.id}`,
-				playlist,
-			])
-		);
-		const registry = (this.app as unknown as CommandRegistry).commands;
-
-		this.playlistCommands.forEach((name, id) => {
-			const playlist = wanted.get(id);
-			if (!playlist || playlist.name !== name) {
-				registry?.removeCommand?.(`${this.manifest.id}:${id}`);
-				this.playlistCommands.delete(id);
-			}
-		});
-
-		wanted.forEach((playlist, id) => {
-			if (this.playlistCommands.has(id)) {
-				return;
-			}
-			this.addCommand({
-				id,
-				name: `Play playlist: ${playlist.name}`,
-				callback: () => this.selectPlaylist(playlist.id),
-			});
-			this.playlistCommands.set(id, playlist.name);
-		});
 	}
 
 	/**
@@ -454,8 +343,11 @@ export default class MinstrelPlugin extends Plugin {
 		const missing: string[] = [];
 
 		if (scene.playlist) {
-			const playlist = findPlaylistByName(this.settings, scene.playlist);
-			if (playlist && isValidPlaylistId(this.settings, playlist.id)) {
+			const playlist = findPlayablePlaylistByName(
+				this.settings,
+				scene.playlist
+			);
+			if (playlist) {
 				this.selectPlaylist(playlist.id);
 			} else {
 				missing.push(scene.playlist);
@@ -465,8 +357,11 @@ export default class MinstrelPlugin extends Plugin {
 		if (scene.ambience === null) {
 			this.changeAmbience("");
 		} else if (scene.ambience) {
-			const ambience = findPlaylistByName(this.settings, scene.ambience);
-			if (ambience && isValidPlaylistId(this.settings, ambience.id)) {
+			const ambience = findPlayablePlaylistByName(
+				this.settings,
+				scene.ambience
+			);
+			if (ambience) {
 				this.selectAmbience(ambience.id);
 			} else {
 				missing.push(scene.ambience);
@@ -474,58 +369,7 @@ export default class MinstrelPlugin extends Plugin {
 		}
 
 		if (missing.length > 0) {
-			new Notice(
-				`Minstrel: No playlist named ${missing
-					.map((name) => `"${name}"`)
-					.join(" or ")}.`
-			);
-		}
-	}
-
-	/**
-	 * Handles obsidian://minstrel links. Besides playlist and ambience, `control` can be
-	 * play, pause, toggle, next, previous, mute or unmute, and `volume` sets the music volume (0 to 100).
-	 * (Obsidian uses the `action` parameter itself: it's always "minstrel" here.)
-	 */
-	private handleLink(params: Record<string, string>) {
-		const scene = sceneFromParams(params);
-		if (scene.playlist !== undefined || scene.ambience !== undefined) {
-			this.playScene(scene);
-		}
-
-		if (params.volume !== undefined && params.volume.trim() !== "") {
-			this.setVolume(clampVolume(Number(params.volume), this.settings.volume));
-		}
-
-		switch (params.control?.trim().toLowerCase()) {
-			case "play":
-				this.player.play();
-				break;
-			case "pause":
-				this.player.pause();
-				break;
-			case "toggle":
-				this.player.togglePlay();
-				break;
-			case "next":
-				this.player.next();
-				break;
-			case "previous":
-				this.player.previous();
-				break;
-			case "mute":
-				this.setMuted(true);
-				break;
-			case "unmute":
-				this.setMuted(false);
-				break;
-			case undefined:
-			case "":
-				break;
-			default:
-				new Notice(
-					`Minstrel: Unknown control "${params.control}" in link. Use play, pause, toggle, next, previous, mute or unmute.`
-				);
+			new Notice(`Minstrel: ${describeMissingPlaylists(missing)}`);
 		}
 	}
 
@@ -561,14 +405,7 @@ export default class MinstrelPlugin extends Plugin {
 	 * Open the Minstrel tab of Obsidian's settings.
 	 */
 	openSettings() {
-		// Not part of the public API, but widely used by plugins to open their own settings tab
-		const setting = (
-			this.app as unknown as {
-				setting?: { open(): void; openTabById(id: string): void };
-			}
-		).setting;
-		setting?.open();
-		setting?.openTabById(this.manifest.id);
+		openPluginSettings(this.app, this.manifest.id);
 	}
 
 	/**
@@ -705,7 +542,8 @@ export default class MinstrelPlugin extends Plugin {
 	 */
 	async saveSettings() {
 		this.publishSettings();
-		this.syncPlaylistCommands();
+		// Playlists may have been added, renamed or removed
+		this.playlistCommands.sync();
 		await this.saveData(this.settings);
 	}
 }

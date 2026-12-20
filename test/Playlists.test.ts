@@ -3,6 +3,7 @@ import {
 	clampVolume,
 	createPlaylist,
 	findPlaylist,
+	findPlayablePlaylistByName,
 	findPlaylistByName,
 	getFallbackPlaylistId,
 	getPlayablePlaylists,
@@ -40,6 +41,14 @@ describe("playlists", () => {
 		expect(findPlaylistByName(settings, "c")?.id).toBe("c");
 		expect(findPlaylistByName(settings, "nope")).toBeUndefined();
 		expect(findPlaylistByName(settings, "")).toBeUndefined();
+	});
+
+	it("only finds playable playlists by name for scenes", () => {
+		const settings = makeSettings();
+		expect(findPlayablePlaylistByName(settings, "Tavern")?.id).toBe("a");
+		// "B" has no folder
+		expect(findPlaylistByName(settings, "B")?.id).toBe("b");
+		expect(findPlayablePlaylistByName(settings, "B")).toBeUndefined();
 	});
 
 	it("knows each playlist's volume", () => {

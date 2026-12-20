@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	describeMissingPlaylists,
 	describeScene,
 	parseSceneBlock,
 	sceneFromParams,
@@ -54,5 +55,16 @@ describe("note buttons", () => {
 				label: "ignored",
 			})
 		).toEqual({ playlist: "Tavern", ambience: null });
+	});
+});
+
+describe("missing playlists", () => {
+	it("quotes each name", () => {
+		expect(describeMissingPlaylists(["Tavern"])).toBe(
+			'No playlist named "Tavern".'
+		);
+		expect(describeMissingPlaylists(["Tavern", "Market"])).toBe(
+			'No playlist named "Tavern" or "Market".'
+		);
 	});
 });
