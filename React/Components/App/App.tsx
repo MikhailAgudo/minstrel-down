@@ -6,6 +6,7 @@ import { LocalMusicFile } from "src/Types/Interfaces";
 import { PLAYER_STATE } from "src/Types/Enums";
 import usePlugin from "../../Hooks/usePlugin";
 import useStore from "../../Hooks/useStore";
+import { findPlaylist } from "src/Playlists";
 
 /**
  * One song in the list. Memoized so that player updates (such as a track change) only re-render the rows
@@ -44,12 +45,20 @@ const App = () => {
 	const plugin = usePlugin();
 	const tracks = useStore(plugin.library.tracks);
 	const { currentTrack, playerState } = useStore(plugin.player.status);
+	const settings = useStore(plugin.settingsStore);
+	const playlist = findPlaylist(settings);
+	const songsLabel = tracks.length === 1 ? "song" : "songs";
 
 	return (
 		<>
 			<Header />
-			<div className="minstrel-mymusic-musiclist">
-				<table className="minstrel-mymusic-musiclist-table">
+			<div className="minstrel-songlist-playlist">
+				{playlist
+					? `${playlist.name} (${tracks.length} ${songsLabel})`
+					: "No playlist selected. Add one in the Minstrel settings."}
+			</div>
+			<div className="minstrel-songlist-musiclist">
+				<table className="minstrel-songlist-musiclist-table">
 					<thead>
 						<tr>
 							<th></th>

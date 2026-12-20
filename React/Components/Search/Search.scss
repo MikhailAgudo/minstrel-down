@@ -1,6 +1,6 @@
-.minstrel-mymusic {
-	.minstrel-mymusic-right {
-		.minstrel-mymusic-right-search {
+.minstrel-songlist {
+	.minstrel-songlist-right {
+		.minstrel-songlist-right-search {
 			color: var(--text-muted);
 			position: relative;
 			display: flex;
@@ -10,8 +10,8 @@
 				color: var(--text-normal);
 			}
 
-			&:has(.minstrel-mymusic-right-search--active) {
-				.minstrel-mymusic-right-search-results {
+			&:has(.minstrel-songlist-right-search--active) {
+				.minstrel-songlist-right-search-results {
 					display: block;
 				}
 			}
@@ -26,13 +26,13 @@
 				align-items: center;
 			}
 
-			.minstrel-mymusic-right-search-input {
+			.minstrel-songlist-right-search-input {
 				flex: 1;
 				width: 100%;
 				padding-left: 32px;
 			}
 
-			.minstrel-mymusic-right-search-results {
+			.minstrel-songlist-right-search-results {
 				position: absolute;
 				top: 110%;
 				right: -25px;
@@ -48,13 +48,13 @@
 				overflow: auto;
 				display: none;
 
-				.minstrel-mymusic-right-search-results-message {
+				.minstrel-songlist-right-search-results-message {
 					padding: 12px;
 					font-size: 1em;
 					color: var(--text-normal);
 				}
 
-				.minstrel-mymusic-right-search-results-result {
+				.minstrel-songlist-right-search-results-result {
 					border-bottom: 1px solid var(--prompt-border-color);
 					padding: 12px;
 					cursor: pointer;
@@ -67,7 +67,7 @@
 						background-color: var(--background-modifier-hover);
 					}
 
-					&.minstrel-mymusic-right-search-results-result--selected {
+					&.minstrel-songlist-right-search-results-result--selected {
 						background-color: var(--background-modifier-hover);
 
 						&:hover {
@@ -77,12 +77,12 @@
 						}
 					}
 
-					.minstrel-mymusic-right-search-results-result-line1 {
+					.minstrel-songlist-right-search-results-result-line1 {
 						font-size: 1em;
 						color: var(--text-normal);
 					}
 
-					.minstrel-mymusic-right-search-results-result-line2 {
+					.minstrel-songlist-right-search-results-result-line2 {
 						font-size: 0.8em;
 						color: var(--text-muted);
 					}

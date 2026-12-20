@@ -31,15 +31,6 @@
 		position: relative;
 	}
 
-	.minstrel-statusbar-playlistselect {
-		opacity: 0;
-		position: absolute;
-		top: 0;
-		left: 0;
-		bottom: 0;
-		right: 0;
-	}
-
 	.minstrel-statusbar-nowplaying {
 		margin: 0 12px;
 		width: 150px;
@@ -66,4 +57,16 @@ input.minstrel-validation-error {
 
 button.minstrel-button-disabled {
 	opacity: 0.5;
+}
+
+.minstrel-playlist-current {
+	color: var(--text-muted);
+}
+
+.minstrel-folder-status {
+	color: var(--text-muted);
+
+	&.minstrel-folder-status--error {
+		color: var(--text-error);
+	}
 }

@@ -31,11 +31,11 @@ const Header = () => {
 	}, [currentTrack?.title]);
 
 	return (
-		<div className="minstrel-mymusic-header">
-			<div className="minstrel-mymusic-left">
-				<div className="minstrel-mymusic-left-controls">
+		<div className="minstrel-songlist-header">
+			<div className="minstrel-songlist-left">
+				<div className="minstrel-songlist-left-controls">
 					<button
-						className="minstrel-mymusic-left-controls-button"
+						className="minstrel-songlist-left-controls-button"
 						aria-label="Previous track"
 						onClick={() => plugin.player.previous()}
 					>
@@ -43,7 +43,7 @@ const Header = () => {
 					</button>
 					{playerState === PLAYER_STATE.PLAYING ? (
 						<button
-							className="minstrel-mymusic-left-controls-button minstrel-mymusic-left-controls-button--large"
+							className="minstrel-songlist-left-controls-button minstrel-songlist-left-controls-button--large"
 							aria-label="Pause"
 							onClick={() => plugin.player.pause()}
 						>
@@ -51,7 +51,7 @@ const Header = () => {
 						</button>
 					) : (
 						<button
-							className="minstrel-mymusic-left-controls-button minstrel-mymusic-left-controls-button--large"
+							className="minstrel-songlist-left-controls-button minstrel-songlist-left-controls-button--large"
 							aria-label="Play"
 							onClick={() => plugin.player.play()}
 						>
@@ -59,7 +59,7 @@ const Header = () => {
 						</button>
 					)}
 					<button
-						className="minstrel-mymusic-left-controls-button"
+						className="minstrel-songlist-left-controls-button"
 						aria-label="Next track"
 						onClick={() => plugin.player.next()}
 					>
@@ -67,7 +67,7 @@ const Header = () => {
 					</button>
 				</div>
 			</div>
-			<div className="minstrel-mymusic-volume">
+			<div className="minstrel-songlist-volume">
 				<input
 					type="range"
 					min="0"
@@ -77,45 +77,45 @@ const Header = () => {
 					onChange={(e) => plugin.setVolume(parseInt(e.target.value))}
 				/>
 			</div>
-			<div className="minstrel-mymusic-middle">
+			<div className="minstrel-songlist-middle">
 				{currentTrack && (
 					<>
-						<div className="minstrel-mymusic-middle-line1">
-							<div className="minstrel-mymusic-middle-line1-left">
+						<div className="minstrel-songlist-middle-line1">
+							<div className="minstrel-songlist-middle-line1-left">
 								<button
-									className={`minstrel-mymusic-middle-line1-button ${
+									className={`minstrel-songlist-middle-line1-button ${
 										shuffle
-											? "minstrel-mymusic-middle-line1-button--active"
+											? "minstrel-songlist-middle-line1-button--active"
 											: ""
 									}`}
 									aria-label="Shuffle"
-									onClick={() => plugin.toggleShuffle()}
+									onClick={() => plugin.setShuffle(!shuffle)}
 								>
 									<Icon name="shuffle" />
 								</button>
 							</div>
 							<div
-								className={`minstrel-mymusic-middle-line1-title ${
+								className={`minstrel-songlist-middle-line1-title ${
 									shouldScrollTitle
-										? "minstrel-mymusic-middle-line1-title--scroll"
+										? "minstrel-songlist-middle-line1-title--scroll"
 										: ""
 								}`}
 								ref={titleElementRef}
 							>
-								<span className="minstrel-mymusic-middle-line1-title-text">
+								<span className="minstrel-songlist-middle-line1-title-text">
 									{currentTrack.title}
 								</span>
 							</div>
-							<div className="minstrel-mymusic-middle-line1-right"></div>
+							<div className="minstrel-songlist-middle-line1-right"></div>
 						</div>
-						<div className="minstrel-mymusic-middle-line2">
-							<div className="minstrel-mymusic-middle-line2-left">
+						<div className="minstrel-songlist-middle-line2">
+							<div className="minstrel-songlist-middle-line2-left">
 								<ElapsedTime />
 							</div>
-							<div className="minstrel-mymusic-middle-line2-artist">
+							<div className="minstrel-songlist-middle-line2-artist">
 								{currentTrack.artist}
 							</div>
-							<div className="minstrel-mymusic-middle-line2-right">
+							<div className="minstrel-songlist-middle-line2-right">
 								<RemainingTime duration={duration} />
 							</div>
 						</div>
@@ -123,7 +123,7 @@ const Header = () => {
 					</>
 				)}
 			</div>
-			<div className="minstrel-mymusic-right">
+			<div className="minstrel-songlist-right">
 				<Search />
 			</div>
 		</div>

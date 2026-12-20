@@ -1,15 +1,10 @@
-import { App, PluginSettingTab, Setting, debounce } from "obsidian";
+import { App, PluginSettingTab, Setting } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 import type MinstrelPlugin from "main";
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
 import EditPlaylistModal from "src/EditPlaylistModal/EditPlaylistModal";
-import {
-	MY_MUSIC_PLAYLIST_ID,
-	customPlaylistId,
-	getFallbackPlaylistId,
-} from "src/Playlists";
+import { getFallbackPlaylistId } from "src/Playlists";
 import { Playlist } from "src/Types/Interfaces";
-import { FolderSuggest } from "src/Utils/FolderSuggest";
 
 export class MinstrelSettingsTab extends PluginSettingTab {
 	plugin: MinstrelPlugin;
@@ -25,58 +20,25 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 
 		containerEl.empty();
 
-		new Setting(containerEl)
-			.setName("Playlist")
-			.setDesc("Which playlist would you like to listen to?")
-			.addDropdown((component) => {
-				settings.playlists.forEach((playlist) => {
-					if (playlist.folder) {
-						component.addOption(
-							customPlaylistId(playlist),
-							playlist.name
-						);
-					}
-				});
-				component.addOption(MY_MUSIC_PLAYLIST_ID, "My Music");
-				component.setValue(settings.playlist);
-				component.onChange(async (value: string) => {
-					await this.plugin.changePlaylist(value);
-					this.display();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName("Autoplay")
-			.setDesc("Start playing the selected playlist when Obsidian starts.")
-			.addToggle((component) => {
-				component.setValue(settings.autoplay);
-				component.onChange((value) => {
-					settings.autoplay = value;
-					this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName("Scroll song title")
-			.setDesc("Save space on the status bar by scrolling the song title.")
-			.addToggle((component) => {
-				component.setValue(settings.scrollSongTitle);
-				component.onChange((value) => {
-					settings.scrollSongTitle = value;
-					this.plugin.statusBar.updateScroll();
-					this.plugin.saveSettings();
-				});
-			});
-
 		new Setting(containerEl).setName("Playlists").setHeading();
 		containerEl.createEl("p", {
-			text: "Each playlist plays the music files in a folder of your vault, including its subfolders.",
+			cls: "setting-item-description",
+			text: "Each playlist plays the music files in a folder of your vault, including its subfolders. Switch playlists from the status bar or with the \"Switch playlist\" command.",
 		});
 
 		settings.playlists.forEach((playlist, index) => {
+			const isPlaying = playlist.id === settings.playlist;
 			new Setting(containerEl)
-				.setName(playlist.name)
+				.setName(isPlaying ? `${playlist.name} (playing)` : playlist.name)
 				.setDesc(`Folder: ${playlist.folder}`)
+				.addButton((component) => {
+					component.setButtonText("Play");
+					component.setDisabled(isPlaying);
+					component.onClick(async () => {
+						await this.plugin.changePlaylist(playlist.id);
+						this.display();
+					});
+				})
 				.addButton((component) => {
 					component.setButtonText("Edit");
 					component.onClick(() => {
@@ -110,50 +72,40 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				.onClick(() => {
 					new EditPlaylistModal(
 						this.app,
-						{ id: uuidv4(), name: "", folder: "/" },
-						(playlist: Playlist) => {
-							settings.playlists.push(playlist);
-							this.plugin.saveSettings();
-							this.plugin.statusBar.refreshPlaylistOptions();
-							this.display();
-						}
+						{ id: uuidv4(), name: "", folder: "" },
+						(playlist: Playlist) => this.addPlaylist(playlist),
+						true
 					).open();
 				});
 		});
 
-		new Setting(containerEl).setName("My Music").setHeading();
-		containerEl.createEl("p", {
-			text: "My Music plays the music files in one folder of your vault, and has its own view with the full song list and search.",
-		});
+		new Setting(containerEl).setName("Playback").setHeading();
 
 		new Setting(containerEl)
-			.setName("Music folder")
+			.setName("Shuffle")
 			.setDesc(
-				"Folder where your music files are. Subfolders are included."
+				"Play songs in random order. Every song plays once before any repeats."
 			)
-			.addText((component) => {
-				component.setValue(settings.myMusicFolderPath);
-				new FolderSuggest(this.app, component.inputEl);
+			.addToggle((component) => {
+				component.setValue(settings.shuffle);
+				component.onChange((value) => this.plugin.setShuffle(value));
+			});
 
-				// Wait until the user stops typing before re-indexing, and don't re-render the settings tab
-				// while they type, otherwise the input loses focus after every character.
-				const reindexAfterTyping = debounce(
-					() => this.plugin.onMyMusicFolderChanged(),
-					1000,
-					true
-				);
-
-				component.onChange((value: string) => {
-					settings.myMusicFolderPath = value;
+		new Setting(containerEl)
+			.setName("Autoplay")
+			.setDesc("Start playing when Obsidian starts.")
+			.addToggle((component) => {
+				component.setValue(settings.autoplay);
+				component.onChange((value) => {
+					settings.autoplay = value;
 					this.plugin.saveSettings();
-					reindexAfterTyping();
 				});
 			});
 
 		new Setting(containerEl)
 			.setName("Re-index playlist")
 			.setDesc(
-				"Playlists update automatically when music files are added, removed or moved in their folder. Use this if a playlist seems out of date."
+				"Playlists update automatically when music files are added, removed or moved in their folder. Use this if the playing playlist seems out of date."
 			)
 			.addExtraButton((component) => {
 				component.setIcon("folder-sync");
@@ -162,6 +114,46 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					this.plugin.reindexNow();
 				});
 			});
+
+		new Setting(containerEl).setName("Status bar").setHeading();
+
+		new Setting(containerEl)
+			.setName("Compact")
+			.setDesc(
+				"Show only the buttons. Hover the playlist button to see what's playing."
+			)
+			.addToggle((component) => {
+				component.setValue(settings.compactStatusBar);
+				component.onChange((value) => {
+					settings.compactStatusBar = value;
+					this.plugin.statusBar.updateLayout();
+					this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName("Scroll song title")
+			.setDesc("Save space by scrolling the song title.")
+			.addToggle((component) => {
+				component.setValue(settings.scrollSongTitle);
+				component.onChange((value) => {
+					settings.scrollSongTitle = value;
+					this.plugin.statusBar.updateLayout();
+					this.plugin.saveSettings();
+				});
+			});
+	}
+
+	private async addPlaylist(playlist: Playlist) {
+		const { settings } = this.plugin;
+		settings.playlists.push(playlist);
+		await this.plugin.saveSettings();
+
+		// The first playlist becomes the selected one, loaded but not playing
+		if (!settings.playlist) {
+			await this.plugin.changePlaylist(playlist.id, false);
+		}
+		this.display();
 	}
 
 	private async saveEditedPlaylist(index: number, playlist: Playlist) {
@@ -169,12 +161,11 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		const folderChanged = settings.playlists[index].folder !== playlist.folder;
 		settings.playlists[index] = playlist;
 		await this.plugin.saveSettings();
-		this.plugin.statusBar.refreshPlaylistOptions();
 		this.display();
 
 		// Pick up the new folder's songs if this playlist is playing
-		if (folderChanged && settings.playlist === customPlaylistId(playlist)) {
-			await this.plugin.library.refresh({ notify: false });
+		if (folderChanged && settings.playlist === playlist.id) {
+			await this.plugin.library.refresh("switch");
 		}
 	}
 
@@ -182,15 +173,14 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		const { settings } = this.plugin;
 		const [removed] = settings.playlists.splice(index, 1);
 		await this.plugin.saveSettings();
-		this.plugin.statusBar.refreshPlaylistOptions();
-		this.display();
 
-		if (settings.playlist === customPlaylistId(removed)) {
+		if (settings.playlist === removed.id) {
 			// Switch to another playlist, but don't start playing it unasked
 			await this.plugin.changePlaylist(
 				getFallbackPlaylistId(settings),
 				false
 			);
 		}
+		this.display();
 	}
 }

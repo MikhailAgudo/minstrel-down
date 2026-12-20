@@ -1,39 +1,38 @@
-import {
-	MY_MUSIC_PLAYLIST_ID,
-	getFallbackPlaylistId,
-	isValidPlaylistId,
-} from "src/Playlists";
+import { getFallbackPlaylistId, isValidPlaylistId } from "src/Playlists";
 import { LocalMusicFile, Playlist } from "src/Types/Interfaces";
 
 /**
  * Bump this and add a step to migrateSettings() whenever the shape of the saved settings changes.
  */
-export const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 2;
+
+/** Id given to the playlist made from the old My Music folder setting */
+export const MY_MUSIC_PLAYLIST_ID = "my-music";
 
 export interface MinstrelSettings {
 	settingsVersion: number;
-	/** The selected playlist: MY_MUSIC, or `CUSTOM_<id>` */
+	/** Id of the selected playlist, or "" when there is none */
 	playlist: string;
-	/** Playlists created in settings */
 	playlists: Playlist[];
 	volume: number;
 	autoplay: boolean;
-	scrollSongTitle: boolean;
-	myMusicFolderPath: string;
 	shuffle: boolean;
+	scrollSongTitle: boolean;
+	/** Show only the buttons in the status bar, without the song title and volume */
+	compactStatusBar: boolean;
 	/** Path of the current track, restored on startup */
 	currentTrackPath?: string;
 }
 
 export const DEFAULT_SETTINGS: MinstrelSettings = {
 	settingsVersion: SETTINGS_VERSION,
-	playlist: MY_MUSIC_PLAYLIST_ID,
+	playlist: "",
 	playlists: [],
 	volume: 25,
 	autoplay: false,
-	scrollSongTitle: false,
-	myMusicFolderPath: "",
 	shuffle: true,
+	scrollSongTitle: false,
+	compactStatusBar: false,
 	currentTrackPath: undefined,
 };
 
@@ -51,34 +50,28 @@ type RawData = Record<string, unknown>;
 
 /**
  * Turns whatever is in data.json (from any version of the plugin, or nothing) into current settings.
+ * Each step upgrades the data by one version.
  */
 export function migrateSettings(data: unknown): MigrationResult {
 	const raw: RawData =
 		data && typeof data === "object" ? { ...(data as RawData) } : {};
 	const isNew = Object.keys(raw).length === 0;
-	let legacyIndex: LocalMusicFile[] = [];
-	let legacyTrackIndex: number | undefined;
+	const originalVersion = isNew
+		? SETTINGS_VERSION
+		: typeof raw.settingsVersion === "number"
+		? raw.settingsVersion
+		: 0;
+	const result: MigrationResult = {
+		settings: DEFAULT_SETTINGS,
+		legacyIndex: [],
+		changed: originalVersion !== SETTINGS_VERSION,
+	};
 
-	// Version 0: the Soundscapes-era format
-	if (raw.settingsVersion === undefined && !isNew) {
-		renameKey(raw, "soundscape", "playlist");
-		renameKey(raw, "customSoundscapes", "playlists");
-		renameKey(raw, "myMusicShuffle", "shuffle");
-
-		// The index now lives in a separate cache file
-		if (Array.isArray(raw.myMusicIndex)) {
-			legacyIndex = raw.myMusicIndex as LocalMusicFile[];
-		}
-		if (
-			typeof raw.currentTrackIndex === "number" &&
-			typeof raw.currentTrackPath !== "string"
-		) {
-			legacyTrackIndex = raw.currentTrackIndex;
-		}
-		delete raw.myMusicIndex;
-		delete raw.currentTrackIndex;
-		// Replaced by vault events
-		delete raw.reindexFrequency;
+	if (originalVersion < 1) {
+		migrateFromSoundscapes(raw, result);
+	}
+	if (originalVersion < 2) {
+		migrateMyMusicToPlaylist(raw);
 	}
 
 	const settings: MinstrelSettings = {
@@ -87,17 +80,68 @@ export function migrateSettings(data: unknown): MigrationResult {
 		settingsVersion: SETTINGS_VERSION,
 	};
 
-	// The saved playlist may have been removed, or be a preset from Soundscapes (such as "lofi")
+	// The saved playlist may have been removed
 	if (!isValidPlaylistId(settings, settings.playlist)) {
 		settings.playlist = getFallbackPlaylistId(settings);
 	}
 
-	return {
-		settings,
-		legacyIndex,
-		legacyTrackIndex,
-		changed: !isNew && raw.settingsVersion !== SETTINGS_VERSION,
-	};
+	result.settings = settings;
+	return result;
+}
+
+/**
+ * Version 0 to 1: the Soundscapes-era format.
+ */
+function migrateFromSoundscapes(raw: RawData, result: MigrationResult) {
+	renameKey(raw, "soundscape", "playlist");
+	renameKey(raw, "customSoundscapes", "playlists");
+	renameKey(raw, "myMusicShuffle", "shuffle");
+
+	// The index now lives in a separate cache file
+	if (Array.isArray(raw.myMusicIndex)) {
+		result.legacyIndex = raw.myMusicIndex as LocalMusicFile[];
+	}
+	if (
+		typeof raw.currentTrackIndex === "number" &&
+		typeof raw.currentTrackPath !== "string"
+	) {
+		result.legacyTrackIndex = raw.currentTrackIndex;
+	}
+	delete raw.myMusicIndex;
+	delete raw.currentTrackIndex;
+	// Replaced by vault events
+	delete raw.reindexFrequency;
+}
+
+/**
+ * Version 1 to 2: My Music becomes a regular playlist, and playlists are selected by their plain id
+ * instead of "MY_MUSIC" or "CUSTOM_<id>".
+ */
+function migrateMyMusicToPlaylist(raw: RawData) {
+	const playlists = Array.isArray(raw.playlists)
+		? [...(raw.playlists as Playlist[])]
+		: [];
+	const myMusicFolder =
+		typeof raw.myMusicFolderPath === "string"
+			? raw.myMusicFolderPath.trim()
+			: "";
+
+	if (myMusicFolder) {
+		playlists.push({
+			id: MY_MUSIC_PLAYLIST_ID,
+			name: "My Music",
+			folder: myMusicFolder,
+		});
+	}
+	raw.playlists = playlists;
+	delete raw.myMusicFolderPath;
+
+	const selected = typeof raw.playlist === "string" ? raw.playlist : "";
+	if (selected === "MY_MUSIC") {
+		raw.playlist = myMusicFolder ? MY_MUSIC_PLAYLIST_ID : "";
+	} else if (selected.startsWith("CUSTOM_")) {
+		raw.playlist = selected.slice("CUSTOM_".length);
+	}
 }
 
 function renameKey(raw: RawData, from: string, to: string) {

@@ -45,17 +45,17 @@ const Search = () => {
 	}, [query, setSelectedResultIndex]);
 
 	return (
-		<div className="minstrel-mymusic-right-search">
+		<div className="minstrel-songlist-right-search">
 			<Icon name="search" />
 			<input
 				type="text"
-				className="minstrel-mymusic-right-search-input"
+				className="minstrel-songlist-right-search-input"
 				placeholder="Search"
 				value={query}
 				onChange={(e) => setQuery(e.target.value)}
 				onFocus={(e) => {
 					e.target.addClass(
-						"minstrel-mymusic-right-search--active"
+						"minstrel-songlist-right-search--active"
 					);
 				}}
 				onBlur={(e) => {
@@ -63,7 +63,7 @@ const Search = () => {
 					setTimeout(
 						() =>
 							e.target.removeClass(
-								"minstrel-mymusic-right-search--active"
+								"minstrel-songlist-right-search--active"
 							),
 						100
 					);
@@ -120,34 +120,34 @@ const Search = () => {
 				}}
 			/>
 			<div
-				className="minstrel-mymusic-right-search-results"
+				className="minstrel-songlist-right-search-results"
 				ref={resultsDiv}
 			>
 				{query.trim() !== "" && searchResult.length === 0 && (
-					<div className="minstrel-mymusic-right-search-results-message">
+					<div className="minstrel-songlist-right-search-results-message">
 						No results found
 					</div>
 				)}
 				{query.trim() === "" && (
-					<div className="minstrel-mymusic-right-search-results-message">
+					<div className="minstrel-songlist-right-search-results-message">
 						Start typing for results...
 					</div>
 				)}
 				{searchResult.map((song, index) => (
 					<div
 						key={song.fullPath}
-						className={`minstrel-mymusic-right-search-results-result ${
+						className={`minstrel-songlist-right-search-results-result ${
 							selectedResultIndex === index &&
-							"minstrel-mymusic-right-search-results-result--selected"
+							"minstrel-songlist-right-search-results-result--selected"
 						}`}
 						onClick={() =>
 							plugin.player.playTrack(song.fullPath)
 						}
 					>
-						<div className="minstrel-mymusic-right-search-results-result-line1">
+						<div className="minstrel-songlist-right-search-results-result-line1">
 							{song.title}
 						</div>
-						<div className="minstrel-mymusic-right-search-results-result-line2">
+						<div className="minstrel-songlist-right-search-results-result-line2">
 							{song.artist}
 						</div>
 					</div>
