@@ -2,10 +2,28 @@ import { App, ButtonComponent, Modal, Setting, TFolder } from "obsidian";
 import { cleanFolders } from "src/Playlists";
 import { Playlist } from "src/Types/Interfaces";
 import { FolderSuggest } from "src/Utils/FolderSuggest";
+import { addLabeledSlider } from "src/Utils/settingControls";
 import {
 	getMusicFilesInFolder,
 	getMusicFilesInFolders,
 } from "src/Utils/musicFiles";
+
+export interface EditPlaylistModalOptions {
+	/** The playlist to edit. The modal edits a copy, so closing without saving changes nothing. */
+	playlist: Playlist;
+	/** Whether the playlist is being added, rather than edited */
+	isNew: boolean;
+	/** Names of the other playlists, to warn about duplicates (note buttons find playlists by name) */
+	otherNames: string[];
+	/** Called with the edited playlist, trimmed, when the user saves */
+	onSave: (playlist: Playlist) => void;
+}
+
+/** What the folders hold, shown under the "Folders" setting */
+interface FolderStatus {
+	text: string;
+	isError: boolean;
+}
 
 /**
  * Create or edit a playlist: a name, the vault folders it plays from, and its own volume.
@@ -22,24 +40,19 @@ class EditPlaylistModal extends Modal {
 	private folderStatusEl?: HTMLElement;
 	private foldersEl?: HTMLElement;
 
-	/**
-	 * @param playlist edited in place; pass a copy to be able to cancel
-	 */
-	constructor(
-		app: App,
-		playlist: Playlist,
-		onSave: (playlist: Playlist) => void,
-		isNew = false,
-		otherNames: string[] = []
-	) {
+	constructor(app: App, options: EditPlaylistModalOptions) {
 		super(app);
+		const { playlist } = options;
 		this.playlist = { ...playlist, folders: [...playlist.folders] };
+		// Always show at least one folder field to type in
 		if (this.playlist.folders.length === 0) {
 			this.playlist.folders.push("");
 		}
-		this.onSave = onSave;
-		this.isNew = isNew;
-		this.otherNames = otherNames.map((name) => name.trim().toLowerCase());
+		this.onSave = options.onSave;
+		this.isNew = options.isNew;
+		this.otherNames = options.otherNames.map((name) =>
+			name.trim().toLowerCase()
+		);
 	}
 
 	onOpen() {
@@ -115,26 +128,23 @@ class EditPlaylistModal extends Modal {
 					})
 			);
 
-		const volumeSetting = new Setting(contentEl)
-			.setName("Volume")
-			.setDesc(
-				"Relative to the music (or ambience) volume, to even out playlists that are louder than others."
-			);
-		const volumeLabel = volumeSetting.controlEl.createSpan({
-			cls: "minstrel-volume-label",
-		});
-		const showVolume = () =>
-			volumeLabel.setText(`${this.playlist.volume}%`);
-		volumeSetting.addSlider((component) =>
-			component
-				.setLimits(0, 100, 5)
-				.setValue(this.playlist.volume)
-				.onChange((value) => {
-					this.playlist.volume = value;
-					showVolume();
-				})
+		addLabeledSlider(
+			new Setting(contentEl)
+				.setName("Volume")
+				.setDesc(
+					"Relative to the music (or ambience) volume, to even out playlists that are louder than others."
+				),
+			{
+				min: 0,
+				max: 100,
+				step: 5,
+				value: this.playlist.volume,
+				format: (volume) => `${volume}%`,
+				onChange: (volume) => {
+					this.playlist.volume = volume;
+				},
+			}
 		);
-		showVolume();
 
 		new Setting(contentEl).addButton((component) => {
 			this.saveButton = component;
@@ -202,47 +212,15 @@ class EditPlaylistModal extends Modal {
 		);
 	}
 
+	/**
+	 * Updates the folder status, the duplicate name warning and the save button as the user types.
+	 */
 	private updateValidation() {
-		const folders = cleanFolders(this.playlist.folders);
-
-		// Tell the user what the folders hold while they pick them
 		if (this.folderStatusEl) {
-			let status = "";
-			let isError = false;
-			const missing = folders.filter((folder) => !this.folderExists(folder));
-			if (folders.length === 0) {
-				status = "Pick a folder.";
-			} else if (missing.length > 0) {
-				status = `${missing.map((folder) => `"${folder}"`).join(", ")} ${
-					missing.length === 1 ? "doesn't" : "don't"
-				} exist in your vault.`;
-				isError = true;
-			} else {
-				const count = getMusicFilesInFolders(
-					this.app,
-					folders,
-					this.playlist.includeSubfolders
-				).length;
-				const where =
-					folders.length === 1 ? "this folder" : "these folders";
-				status =
-					count === 0
-						? "No music files in these folders yet."
-						: `${count} music ${count === 1 ? "file" : "files"} in ${where}.`;
-				isError = count === 0;
-
-				// A hint when the files are all in subfolders that are left out
-				if (
-					count === 0 &&
-					!this.playlist.includeSubfolders &&
-					folders.some(
-						(folder) => getMusicFilesInFolder(this.app, folder, true).length > 0
-					)
-				) {
-					status += " Turn on \"Include subfolders\" to play the music in their subfolders.";
-				}
-			}
-			this.folderStatusEl.setText(status);
+			const { text, isError } = this.getFolderStatus(
+				cleanFolders(this.playlist.folders)
+			);
+			this.folderStatusEl.setText(text);
 			this.folderStatusEl.toggleClass("minstrel-folder-status--error", isError);
 		}
 
@@ -259,6 +237,52 @@ class EditPlaylistModal extends Modal {
 		this.saveButton?.setDisabled(disabled);
 		this.saveButton?.buttonEl.toggleClass("minstrel-button-disabled", disabled);
 		this.saveButton?.buttonEl.toggleClass("mod-cta", !disabled);
+	}
+
+	/**
+	 * Tells the user what the folders hold while they pick them: missing folders, or how many music files.
+	 */
+	private getFolderStatus(folders: string[]): FolderStatus {
+		if (folders.length === 0) {
+			return { text: "Pick a folder.", isError: false };
+		}
+
+		const missing = folders.filter((folder) => !this.folderExists(folder));
+		if (missing.length > 0) {
+			return {
+				text: `${missing.map((folder) => `"${folder}"`).join(", ")} ${
+					missing.length === 1 ? "doesn't" : "don't"
+				} exist in your vault.`,
+				isError: true,
+			};
+		}
+
+		const { includeSubfolders } = this.playlist;
+		const count = getMusicFilesInFolders(
+			this.app,
+			folders,
+			includeSubfolders
+		).length;
+		if (count > 0) {
+			const where = folders.length === 1 ? "this folder" : "these folders";
+			return {
+				text: `${count} music ${count === 1 ? "file" : "files"} in ${where}.`,
+				isError: false,
+			};
+		}
+
+		// A hint when the files are all in subfolders that are left out
+		const hasMusicInSubfolders =
+			!includeSubfolders &&
+			folders.some(
+				(folder) => getMusicFilesInFolder(this.app, folder, true).length > 0
+			);
+		return {
+			text: hasMusicInSubfolders
+				? 'No music files in these folders yet. Turn on "Include subfolders" to play the music in their subfolders.'
+				: "No music files in these folders yet.",
+			isError: true,
+		};
 	}
 
 	private save() {

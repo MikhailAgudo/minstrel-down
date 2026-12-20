@@ -11,6 +11,7 @@ import {
 } from "src/Playlists";
 import { MAX_FADE_DURATION } from "src/Settings/settingsData";
 import { Playlist } from "src/Types/Interfaces";
+import { addLabeledSlider } from "src/Utils/settingControls";
 
 /**
  * "Folders: Music/Tavern, Music/Inn (top level only) · Volume 80%"
@@ -38,9 +39,19 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 
 	display(): void {
 		const { containerEl } = this;
-		const { settings } = this.plugin;
-
 		containerEl.empty();
+
+		this.displayPlaylists(containerEl);
+		this.displayAmbience(containerEl);
+		this.displayPlayback(containerEl);
+		this.displayStatusBar(containerEl);
+	}
+
+	/**
+	 * The playlists, each with Play, Edit and Remove buttons, and a button to add one.
+	 */
+	private displayPlaylists(containerEl: HTMLElement) {
+		const { settings } = this.plugin;
 
 		new Setting(containerEl).setName("Playlists").setHeading();
 		containerEl.createEl("p", {
@@ -68,14 +79,13 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				.addButton((component) => {
 					component.setButtonText("Edit");
 					component.onClick(() => {
-						new EditPlaylistModal(
-							this.app,
+						new EditPlaylistModal(this.app, {
 							playlist,
-							(editedPlaylist: Playlist) =>
+							isNew: false,
+							otherNames: this.otherPlaylistNames(playlist.id),
+							onSave: (editedPlaylist) =>
 								this.saveEditedPlaylist(index, editedPlaylist),
-							false,
-							this.otherPlaylistNames(playlist.id)
-						).open();
+						}).open();
 					});
 				})
 				.addButton((component) => {
@@ -98,17 +108,22 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				.setButtonText("Add playlist")
 				.setCta()
 				.onClick(() => {
-					new EditPlaylistModal(
-						this.app,
-						createPlaylist(uuidv4()),
-						(playlist: Playlist) => this.addPlaylist(playlist),
-						true,
-						this.otherPlaylistNames()
-					).open();
+					new EditPlaylistModal(this.app, {
+						playlist: createPlaylist(uuidv4()),
+						isNew: true,
+						otherNames: this.otherPlaylistNames(),
+						onSave: (playlist) => this.addPlaylist(playlist),
+					}).open();
 				});
 		});
 
-		this.displayAmbience(containerEl);
+	}
+
+	/**
+	 * Shuffle, autoplay, fades and re-indexing.
+	 */
+	private displayPlayback(containerEl: HTMLElement) {
+		const { settings } = this.plugin;
 
 		new Setting(containerEl).setName("Playback").setHeading();
 
@@ -133,31 +148,25 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				});
 			});
 
-		const fadeSetting = new Setting(containerEl)
-			.setName("Fade")
-			.setDesc(
-				"Fade the music and ambience out and in when skipping, switching playlists, pausing and playing. Set to 0 to turn fading off."
-			);
-		const fadeLabel = fadeSetting.controlEl.createSpan({
-			cls: "minstrel-volume-label",
-		});
-		const showFade = () =>
-			fadeLabel.setText(
-				settings.fadeDuration === 0
-					? "Off"
-					: `${(settings.fadeDuration / 1000).toFixed(1)} s`
-			);
-		fadeSetting.addSlider((component) =>
-			component
-				.setLimits(0, MAX_FADE_DURATION, 100)
-				.setValue(settings.fadeDuration)
-				.onChange((value) => {
-					settings.fadeDuration = value;
-					showFade();
+		addLabeledSlider(
+			new Setting(containerEl)
+				.setName("Fade")
+				.setDesc(
+					"Fade the music and ambience out and in when skipping, switching playlists, pausing and playing. Set to 0 to turn fading off."
+				),
+			{
+				min: 0,
+				max: MAX_FADE_DURATION,
+				step: 100,
+				value: settings.fadeDuration,
+				format: (duration) =>
+					duration === 0 ? "Off" : `${(duration / 1000).toFixed(1)} s`,
+				onChange: (duration) => {
+					settings.fadeDuration = duration;
 					this.plugin.saveSettings();
-				})
+				},
+			}
 		);
-		showFade();
 
 		new Setting(containerEl)
 			.setName("Re-index playlist")
@@ -171,30 +180,42 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					this.plugin.reindexNow();
 				});
 			});
+	}
 
+	private displayStatusBar(containerEl: HTMLElement) {
 		new Setting(containerEl).setName("Status bar").setHeading();
 
-		new Setting(containerEl)
-			.setName("Compact")
-			.setDesc(
-				"Show only the buttons. Hover the playlist button to see what's playing."
-			)
-			.addToggle((component) => {
-				component.setValue(settings.compactStatusBar);
-				component.onChange((value) => {
-					settings.compactStatusBar = value;
-					this.plugin.statusBar.updateLayout();
-					this.plugin.saveSettings();
-				});
-			});
+		this.addStatusBarToggle(
+			containerEl,
+			"compactStatusBar",
+			"Compact",
+			"Show only the buttons. Hover the playlist button to see what's playing."
+		);
+		this.addStatusBarToggle(
+			containerEl,
+			"scrollSongTitle",
+			"Scroll song title",
+			"Save space by scrolling the song title."
+		);
+	}
 
+	/**
+	 * A toggle for a status bar layout setting, applied to the status bar right away.
+	 */
+	private addStatusBarToggle(
+		containerEl: HTMLElement,
+		key: "compactStatusBar" | "scrollSongTitle",
+		name: string,
+		description: string
+	) {
+		const { settings } = this.plugin;
 		new Setting(containerEl)
-			.setName("Scroll song title")
-			.setDesc("Save space by scrolling the song title.")
+			.setName(name)
+			.setDesc(description)
 			.addToggle((component) => {
-				component.setValue(settings.scrollSongTitle);
+				component.setValue(settings[key]);
 				component.onChange((value) => {
-					settings.scrollSongTitle = value;
+					settings[key] = value;
 					this.plugin.statusBar.updateLayout();
 					this.plugin.saveSettings();
 				});
@@ -231,22 +252,14 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				});
 			});
 
-		const volumeSetting = new Setting(containerEl).setName("Ambience volume");
-		const volumeLabel = volumeSetting.controlEl.createSpan({
-			cls: "minstrel-volume-label",
+		addLabeledSlider(new Setting(containerEl).setName("Ambience volume"), {
+			min: 0,
+			max: 100,
+			step: 1,
+			value: settings.ambienceVolume,
+			format: (volume) => `${volume}%`,
+			onChange: (volume) => this.plugin.setAmbienceVolume(volume),
 		});
-		const showVolume = () =>
-			volumeLabel.setText(`${settings.ambienceVolume}%`);
-		volumeSetting.addSlider((component) =>
-			component
-				.setLimits(0, 100, 1)
-				.setValue(settings.ambienceVolume)
-				.onChange((value) => {
-					this.plugin.setAmbienceVolume(value);
-					showVolume();
-				})
-		);
-		showVolume();
 	}
 
 	private otherPlaylistNames(exceptId?: string): string[] {
