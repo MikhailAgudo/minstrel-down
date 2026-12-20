@@ -3,8 +3,30 @@ import { v4 as uuidv4 } from "uuid";
 import type MinstrelPlugin from "main";
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
 import EditPlaylistModal from "src/EditPlaylistModal/EditPlaylistModal";
-import { getFallbackPlaylistId } from "src/Playlists";
+import {
+	cleanFolders,
+	createPlaylist,
+	getFallbackPlaylistId,
+	getPlayablePlaylists,
+} from "src/Playlists";
+import { MAX_FADE_DURATION } from "src/Settings/settingsData";
 import { Playlist } from "src/Types/Interfaces";
+
+/**
+ * "Folders: Music/Tavern, Music/Inn (top level only) · Volume 80%"
+ */
+function describePlaylist(playlist: Playlist): string {
+	const folders = cleanFolders(playlist.folders);
+	const parts = [
+		`${folders.length === 1 ? "Folder" : "Folders"}: ${
+			folders.join(", ") || "none"
+		}${playlist.includeSubfolders ? "" : " (without subfolders)"}`,
+	];
+	if (playlist.volume !== 100) {
+		parts.push(`Volume ${playlist.volume}%`);
+	}
+	return parts.join(" · ");
+}
 
 export class MinstrelSettingsTab extends PluginSettingTab {
 	plugin: MinstrelPlugin;
@@ -23,14 +45,18 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		new Setting(containerEl).setName("Playlists").setHeading();
 		containerEl.createEl("p", {
 			cls: "setting-item-description",
-			text: "Each playlist plays the music files in a folder of your vault, including its subfolders. Switch playlists from the status bar or with the \"Switch playlist\" command.",
+			text: "Each playlist plays the music files in one or more folders of your vault. Switch playlists from the status bar, with the \"Switch playlist\" command, or with a \"Play playlist\" command (one per playlist, so each can have a hotkey).",
 		});
 
 		settings.playlists.forEach((playlist, index) => {
 			const isPlaying = playlist.id === settings.playlist;
+			const isAmbience = playlist.id === settings.ambiencePlaylist;
+			const status = [isPlaying ? "playing" : "", isAmbience ? "ambience" : ""]
+				.filter(Boolean)
+				.join(", ");
 			new Setting(containerEl)
-				.setName(isPlaying ? `${playlist.name} (playing)` : playlist.name)
-				.setDesc(`Folder: ${playlist.folder}`)
+				.setName(status ? `${playlist.name} (${status})` : playlist.name)
+				.setDesc(describePlaylist(playlist))
 				.addButton((component) => {
 					component.setButtonText("Play");
 					component.setDisabled(isPlaying);
@@ -44,9 +70,11 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					component.onClick(() => {
 						new EditPlaylistModal(
 							this.app,
-							{ ...playlist },
+							playlist,
 							(editedPlaylist: Playlist) =>
-								this.saveEditedPlaylist(index, editedPlaylist)
+								this.saveEditedPlaylist(index, editedPlaylist),
+							false,
+							this.otherPlaylistNames(playlist.id)
 						).open();
 					});
 				})
@@ -72,12 +100,15 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				.onClick(() => {
 					new EditPlaylistModal(
 						this.app,
-						{ id: uuidv4(), name: "", folder: "" },
+						createPlaylist(uuidv4()),
 						(playlist: Playlist) => this.addPlaylist(playlist),
-						true
+						true,
+						this.otherPlaylistNames()
 					).open();
 				});
 		});
+
+		this.displayAmbience(containerEl);
 
 		new Setting(containerEl).setName("Playback").setHeading();
 
@@ -101,6 +132,32 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					this.plugin.saveSettings();
 				});
 			});
+
+		const fadeSetting = new Setting(containerEl)
+			.setName("Fade")
+			.setDesc(
+				"Fade the music and ambience out and in when skipping, switching playlists, pausing and playing. Set to 0 to turn fading off."
+			);
+		const fadeLabel = fadeSetting.controlEl.createSpan({
+			cls: "minstrel-volume-label",
+		});
+		const showFade = () =>
+			fadeLabel.setText(
+				settings.fadeDuration === 0
+					? "Off"
+					: `${(settings.fadeDuration / 1000).toFixed(1)} s`
+			);
+		fadeSetting.addSlider((component) =>
+			component
+				.setLimits(0, MAX_FADE_DURATION, 100)
+				.setValue(settings.fadeDuration)
+				.onChange((value) => {
+					settings.fadeDuration = value;
+					showFade();
+					this.plugin.saveSettings();
+				})
+		);
+		showFade();
 
 		new Setting(containerEl)
 			.setName("Re-index playlist")
@@ -144,6 +201,60 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 			});
 	}
 
+	/**
+	 * Ambience: a second playlist that loops under the music, with its own volume.
+	 */
+	private displayAmbience(containerEl: HTMLElement) {
+		const { settings } = this.plugin;
+
+		new Setting(containerEl).setName("Ambience").setHeading();
+		containerEl.createEl("p", {
+			cls: "setting-item-description",
+			text: "Play a second playlist under the music, such as rain or market noise. It loops in random order with its own volume. Switch it from the status bar, with the \"Switch ambience\" command, or with a note button.",
+		});
+
+		new Setting(containerEl)
+			.setName("Ambience playlist")
+			.addDropdown((component) => {
+				component.addOption("", "Off");
+				getPlayablePlaylists(settings).forEach((playlist) =>
+					component.addOption(playlist.id, playlist.name)
+				);
+				component.setValue(settings.ambiencePlaylist);
+				component.onChange(async (value) => {
+					// Picked here, it's loaded but only plays when the user asks
+					await this.plugin.changeAmbience(
+						value,
+						this.plugin.ambiencePlayer.isPlaying
+					);
+					this.display();
+				});
+			});
+
+		const volumeSetting = new Setting(containerEl).setName("Ambience volume");
+		const volumeLabel = volumeSetting.controlEl.createSpan({
+			cls: "minstrel-volume-label",
+		});
+		const showVolume = () =>
+			volumeLabel.setText(`${settings.ambienceVolume}%`);
+		volumeSetting.addSlider((component) =>
+			component
+				.setLimits(0, 100, 1)
+				.setValue(settings.ambienceVolume)
+				.onChange((value) => {
+					this.plugin.setAmbienceVolume(value);
+					showVolume();
+				})
+		);
+		showVolume();
+	}
+
+	private otherPlaylistNames(exceptId?: string): string[] {
+		return this.plugin.settings.playlists
+			.filter((playlist) => playlist.id !== exceptId)
+			.map((playlist) => playlist.name);
+	}
+
 	private async addPlaylist(playlist: Playlist) {
 		const { settings } = this.plugin;
 		settings.playlists.push(playlist);
@@ -158,15 +269,16 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 
 	private async saveEditedPlaylist(index: number, playlist: Playlist) {
 		const { settings } = this.plugin;
-		const folderChanged = settings.playlists[index].folder !== playlist.folder;
+		const previous = settings.playlists[index];
+		const foldersChanged =
+			previous.includeSubfolders !== playlist.includeSubfolders ||
+			previous.folders.join("\n") !== playlist.folders.join("\n");
 		settings.playlists[index] = playlist;
 		await this.plugin.saveSettings();
 		this.display();
 
-		// Pick up the new folder's songs if this playlist is playing
-		if (folderChanged && settings.playlist === playlist.id) {
-			await this.plugin.library.refresh("switch");
-		}
+		// Pick up the new folders' songs and the new volume if this playlist is playing
+		this.plugin.onPlaylistEdited(playlist.id, foldersChanged);
 	}
 
 	private async removePlaylist(index: number) {
@@ -180,6 +292,9 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				getFallbackPlaylistId(settings),
 				false
 			);
+		}
+		if (settings.ambiencePlaylist === removed.id) {
+			await this.plugin.changeAmbience("");
 		}
 		this.display();
 	}

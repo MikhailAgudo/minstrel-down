@@ -1,10 +1,15 @@
 import { PLAYER_STATE } from "./Enums";
 
-/** A playlist the user created from a vault folder */
+/** A playlist the user created from one or more vault folders */
 export interface Playlist {
 	id: string;
 	name: string;
-	folder: string;
+	/** Vault folders the playlist plays from. "/" is the whole vault. */
+	folders: string[];
+	/** Whether music in subfolders of those folders is included */
+	includeSubfolders: boolean;
+	/** 0 to 100, relative to the master (or ambience) volume */
+	volume: number;
 }
 
 export interface LocalMusicFile {

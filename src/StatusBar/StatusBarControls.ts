@@ -1,11 +1,12 @@
 import { Component, Menu, setIcon } from "obsidian";
 import type MinstrelPlugin from "main";
-import { findPlaylist } from "src/Playlists";
+import { findPlaylist, getPlayablePlaylists } from "src/Playlists";
 import { PLAYER_STATE } from "src/Types/Enums";
 import { PlayerStatus } from "src/Types/Interfaces";
 
 /**
- * The mini player in the status bar: playback buttons, playlist picker, now playing text and volume.
+ * The mini player in the status bar: playback buttons, playlist and ambience pickers, now playing text and
+ * volume.
  */
 export default class StatusBarControls extends Component {
 	private plugin: MinstrelPlugin;
@@ -13,6 +14,7 @@ export default class StatusBarControls extends Component {
 	private playButton: HTMLButtonElement;
 	private pauseButton: HTMLButtonElement;
 	private playlistButton: HTMLButtonElement;
+	private ambienceButton: HTMLButtonElement;
 	private nowPlayingRoot: HTMLDivElement;
 	private nowPlaying: HTMLDivElement;
 	private volumeIcons: HTMLDivElement;
@@ -54,6 +56,13 @@ export default class StatusBarControls extends Component {
 		);
 		this.playlistButton.onclick = (event) => this.showPlaylistMenu(event);
 
+		this.ambienceButton = this.createButton(
+			"wind",
+			"Ambience",
+			"minstrel-statusbar-ambiencebutton"
+		);
+		this.ambienceButton.onclick = (event) => this.showAmbienceMenu(event);
+
 		this.nowPlayingRoot = containerEl.createDiv({
 			cls: "minstrel-statusbar-nowplaying",
 		});
@@ -63,6 +72,7 @@ export default class StatusBarControls extends Component {
 
 		this.volumeIcons = containerEl.createDiv({
 			cls: "minstrel-statusbar-volumeIcons",
+			attr: { "aria-label": "Mute", role: "button" },
 		});
 		this.volumeMutedIcon = this.volumeIcons.createDiv();
 		setIcon(this.volumeMutedIcon, "volume-x");
@@ -72,7 +82,7 @@ export default class StatusBarControls extends Component {
 		setIcon(this.volumeHighIcon, "volume-2");
 
 		this.volumeSlider = containerEl.createEl("input", {
-			attr: { type: "range", min: 0, max: 100, "aria-label": "Volume" },
+			attr: { type: "range", min: 0, max: 100, "aria-label": "Music volume" },
 		});
 	}
 
@@ -80,16 +90,28 @@ export default class StatusBarControls extends Component {
 		this.registerDomEvent(this.volumeSlider, "input", () =>
 			this.plugin.setVolume(parseInt(this.volumeSlider.value))
 		);
+		this.registerDomEvent(this.volumeIcons, "click", () =>
+			this.plugin.setMuted(!this.plugin.muted)
+		);
 
 		this.register(
 			this.plugin.player.status.subscribe((status) =>
 				this.showStatus(status)
 			)
 		);
+		this.register(
+			this.plugin.ambiencePlayer.status.subscribe(() =>
+				this.showAmbience()
+			)
+		);
+		this.register(
+			this.plugin.settingsStore.subscribe(() => this.showAmbience())
+		);
 
 		this.showStatus(this.plugin.player.status.get());
+		this.showAmbience();
 		this.updateLayout();
-		this.showVolume(this.plugin.settings.volume);
+		this.showVolume();
 	}
 
 	/**
@@ -107,13 +129,16 @@ export default class StatusBarControls extends Component {
 	}
 
 	/**
-	 * @param volume 0 to 100
+	 * Show the master volume, and whether it's muted.
 	 */
-	showVolume(volume: number) {
+	showVolume() {
+		const { volume } = this.plugin.settings;
+		const muted = this.plugin.muted || volume === 0;
 		this.volumeSlider.value = String(volume);
-		this.volumeMutedIcon.toggle(volume === 0);
-		this.volumeLowIcon.toggle(volume > 0 && volume <= 50);
-		this.volumeHighIcon.toggle(volume > 50);
+		this.volumeMutedIcon.toggle(muted);
+		this.volumeLowIcon.toggle(!muted && volume <= 50);
+		this.volumeHighIcon.toggle(!muted && volume > 50);
+		this.volumeIcons.setAttr("aria-label", this.plugin.muted ? "Unmute" : "Mute");
 	}
 
 	/**
@@ -122,7 +147,7 @@ export default class StatusBarControls extends Component {
 	private showPlaylistMenu(event: MouseEvent) {
 		const { settings } = this.plugin;
 		const menu = new Menu();
-		const playlists = settings.playlists.filter((playlist) => playlist.folder);
+		const playlists = getPlayablePlaylists(settings);
 
 		playlists.forEach((playlist) => {
 			menu.addItem((item) =>
@@ -144,6 +169,70 @@ export default class StatusBarControls extends Component {
 		);
 
 		menu.showAtMouseEvent(event);
+	}
+
+	/**
+	 * Show the playlists that can play as ambience, with the current one checked, and a way to turn it off.
+	 */
+	private showAmbienceMenu(event: MouseEvent) {
+		const { settings, ambiencePlayer } = this.plugin;
+		const menu = new Menu();
+		const playlists = getPlayablePlaylists(settings);
+
+		if (settings.ambiencePlaylist) {
+			const isPlaying = ambiencePlayer.isPlaying;
+			menu.addItem((item) =>
+				item
+					.setTitle(isPlaying ? "Pause ambience" : "Play ambience")
+					.setIcon(isPlaying ? "pause" : "play")
+					.onClick(() => this.plugin.setAmbiencePlaying(!isPlaying))
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle("Turn off ambience")
+					.setIcon("square")
+					.onClick(() => this.plugin.changeAmbience(""))
+			);
+			menu.addSeparator();
+		}
+
+		playlists.forEach((playlist) => {
+			menu.addItem((item) =>
+				item
+					.setTitle(playlist.name)
+					.setChecked(playlist.id === settings.ambiencePlaylist)
+					.onClick(() => this.plugin.selectAmbience(playlist.id))
+			);
+		});
+
+		if (playlists.length > 0) {
+			menu.addSeparator();
+		}
+		menu.addItem((item) =>
+			item
+				.setTitle(
+					playlists.length > 0 ? "Ambience settings..." : "Add a playlist..."
+				)
+				.setIcon("settings")
+				.onClick(() => this.plugin.openSettings())
+		);
+
+		menu.showAtMouseEvent(event);
+	}
+
+	private showAmbience() {
+		const { settings, ambiencePlayer } = this.plugin;
+		const ambience = settings.ambiencePlaylist
+			? findPlaylist(settings, settings.ambiencePlaylist)
+			: undefined;
+		const isPlaying = Boolean(ambience) && ambiencePlayer.isPlaying;
+		this.ambienceButton.toggleClass("is-active", isPlaying);
+		this.ambienceButton.setAttr(
+			"aria-label",
+			ambience
+				? `Ambience: ${ambience.name}${isPlaying ? "" : " (paused)"}`
+				: "Ambience: off"
+		);
 	}
 
 	private showStatus({ currentTrack, playerState }: PlayerStatus) {

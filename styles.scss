@@ -70,3 +70,60 @@ button.minstrel-button-disabled {
 		color: var(--text-error);
 	}
 }
+
+.minstrel-statusbar .minstrel-statusbar-ambiencebutton {
+	margin-left: 4px;
+
+	&.is-active {
+		color: var(--interactive-accent);
+	}
+}
+
+.minstrel-statusbar .minstrel-statusbar-volumeIcons {
+	cursor: pointer;
+}
+
+.minstrel-scene {
+	margin: 0.5em 0;
+
+	.minstrel-scene-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		cursor: pointer;
+
+		.minstrel-scene-icon {
+			display: inline-flex;
+		}
+
+		&.is-active {
+			background-color: var(--interactive-accent);
+			color: var(--text-on-accent);
+		}
+	}
+
+	.minstrel-scene-problem,
+	&.minstrel-scene--error {
+		color: var(--text-error);
+		font-size: var(--font-ui-small);
+	}
+
+	.minstrel-scene-title {
+		font-weight: var(--font-semibold);
+	}
+}
+
+.minstrel-folder-row .setting-item-control {
+	flex-grow: 1;
+
+	input[type="text"] {
+		flex-grow: 1;
+	}
+}
+
+.minstrel-volume-label {
+	color: var(--text-muted);
+	min-width: 3.5em;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}

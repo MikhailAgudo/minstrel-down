@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createPlaylist } from "src/Playlists";
 import {
 	DEFAULT_SETTINGS,
 	MY_MUSIC_PLAYLIST_ID,
@@ -37,8 +38,8 @@ describe("migrateSettings", () => {
 			settingsVersion: SETTINGS_VERSION,
 			playlist: "tavern",
 			playlists: [
-				{ id: "tavern", name: "Tavern", folder: "Music/Tavern" },
-				{ id: MY_MUSIC_PLAYLIST_ID, name: "My Music", folder: "Music" },
+				createPlaylist("tavern", "Tavern", ["Music/Tavern"]),
+				createPlaylist(MY_MUSIC_PLAYLIST_ID, "My Music", ["Music"]),
 			],
 			shuffle: false,
 			volume: 60,
@@ -59,8 +60,8 @@ describe("migrateSettings", () => {
 		expect(result.changed).toBe(true);
 		expect(result.settings.playlist).toBe(MY_MUSIC_PLAYLIST_ID);
 		expect(result.settings.playlists).toEqual([
-			{ id: "a", name: "A", folder: "A" },
-			{ id: MY_MUSIC_PLAYLIST_ID, name: "My Music", folder: "Music" },
+			createPlaylist("a", "A", ["A"]),
+			createPlaylist(MY_MUSIC_PLAYLIST_ID, "My Music", ["Music"]),
 		]);
 	});
 
@@ -110,11 +111,68 @@ describe("migrateSettings", () => {
 		).toBe("a");
 	});
 
+	it("gives playlists several folders, a subfolder option and a volume (version 2)", () => {
+		const result = migrateSettings({
+			settingsVersion: 2,
+			playlist: "a",
+			playlists: [
+				{ id: "a", name: "A", folder: " Music/A " },
+				{ id: "b", name: "B", folder: "" },
+			],
+		});
+		expect(result.changed).toBe(true);
+		expect(result.settings.playlists).toEqual([
+			createPlaylist("a", "A", ["Music/A"]),
+			createPlaylist("b", "B", []),
+		]);
+		expect(result.settings.playlists[0]).not.toHaveProperty("folder");
+		expect(result.settings.ambiencePlaylist).toBe("");
+		expect(result.settings.fadeDuration).toBe(DEFAULT_SETTINGS.fadeDuration);
+	});
+
+	it("repairs out of range or missing values", () => {
+		const result = migrateSettings({
+			settingsVersion: 3,
+			playlist: "a",
+			playlists: [
+				{ id: "a", name: "A", folders: ["A", 3], volume: 250 },
+				null,
+				{ name: "no id" },
+			],
+			volume: -5,
+			ambiencePlaylist: "gone",
+			ambiencePlaying: true,
+			fadeDuration: 99999,
+		});
+		expect(result.settings.playlists).toEqual([
+			{ ...createPlaylist("a", "A", ["A"]), volume: 100 },
+		]);
+		expect(result.settings.volume).toBe(0);
+		expect(result.settings.ambiencePlaylist).toBe("");
+		expect(result.settings.ambiencePlaying).toBe(false);
+		expect(result.settings.fadeDuration).toBe(5000);
+	});
+
+	it("keeps a valid ambience", () => {
+		const result = migrateSettings({
+			...DEFAULT_SETTINGS,
+			playlist: "a",
+			playlists: [createPlaylist("a", "A", ["A"]), createPlaylist("b", "B", ["B"])],
+			ambiencePlaylist: "b",
+			ambiencePlaying: true,
+		});
+		expect(result.settings.ambiencePlaylist).toBe("b");
+		expect(result.settings.ambiencePlaying).toBe(true);
+	});
+
 	it("leaves current settings alone", () => {
 		const settings = {
 			...DEFAULT_SETTINGS,
 			playlist: "a",
-			playlists: [{ id: "a", name: "A", folder: "A" }],
+			playlists: [{ ...createPlaylist("a", "A", ["A"]), includeSubfolders: false, volume: 40 }],
+			ambiencePlaylist: "a",
+			ambienceVolume: 30,
+			fadeDuration: 0,
 		};
 		const result = migrateSettings(settings);
 		expect(result.settings).toEqual(settings);

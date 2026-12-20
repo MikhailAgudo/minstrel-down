@@ -53,3 +53,5 @@ export function debounce<T extends unknown[], V>(
 	};
 	return debouncer;
 }
+
+export const Platform = { isDesktopApp: true, isMobile: false };

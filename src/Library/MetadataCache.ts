@@ -1,5 +1,13 @@
-import { App, Debouncer, FileSystemAdapter, TFile, debounce } from "obsidian";
-import { parseBuffer, parseFile } from "music-metadata";
+import {
+	App,
+	Debouncer,
+	FileSystemAdapter,
+	Platform,
+	TFile,
+	debounce,
+} from "obsidian";
+// The core build has no Node.js dependencies, so it also loads on mobile
+import { parseBuffer } from "music-metadata/lib/core";
 import { LocalMusicFile } from "src/Types/Interfaces";
 import { getMusicFileMimeType } from "src/Utils/getAllMusicFiles";
 
@@ -127,10 +135,13 @@ export default class MetadataCache {
 	/**
 	 * On desktop, parse straight from disk: music-metadata then reads only the parts of the file that hold
 	 * tags and format headers instead of loading the whole file into memory.
+	 * On mobile there is no file system access, so the file is read through the vault.
 	 */
-	private parse(file: TFile) {
+	private async parse(file: TFile) {
 		const adapter = this.app.vault.adapter;
-		if (adapter instanceof FileSystemAdapter) {
+		if (Platform.isDesktopApp && adapter instanceof FileSystemAdapter) {
+			// Loaded only on desktop: the full build of music-metadata needs Node's fs module
+			const { parseFile } = await import("music-metadata");
 			return parseFile(adapter.getFullPath(file.path), {
 				skipCovers: true,
 			});
