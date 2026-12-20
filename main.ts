@@ -7,7 +7,7 @@ import {
 	WorkspaceLeaf,
 	debounce,
 } from "obsidian";
-import { SONG_LIST_VIEW_TYPE, SongListView } from "./Views/ReactView";
+import { SONG_LIST_VIEW_TYPE, SongListView } from "src/SongList/SongListView";
 import Library from "src/Library/Library";
 import MetadataCache from "src/Library/MetadataCache";
 import MediaSessionControls from "src/MediaSession/MediaSessionControls";

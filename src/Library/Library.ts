@@ -2,7 +2,7 @@ import { App, Component, Debouncer, Notice, TAbstractFile, TFile, TFolder, debou
 import type MetadataCache from "src/Library/MetadataCache";
 import { PlaylistSettings, findPlaylist, getPlaylistFolders } from "src/Playlists";
 import { LocalMusicFile } from "src/Types/Interfaces";
-import { getMusicFilesInFolders, isMusicFile } from "src/Utils/getAllMusicFiles";
+import { getMusicFilesInFolders, isMusicFile } from "src/Utils/musicFiles";
 import { isPathInFolder } from "src/Utils/paths";
 import Store from "src/Utils/Store";
 

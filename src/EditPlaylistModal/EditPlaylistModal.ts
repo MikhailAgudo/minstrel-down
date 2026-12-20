@@ -2,9 +2,10 @@ import { App, ButtonComponent, Modal, Setting, TFolder } from "obsidian";
 import { cleanFolders } from "src/Playlists";
 import { Playlist } from "src/Types/Interfaces";
 import { FolderSuggest } from "src/Utils/FolderSuggest";
-import getVaultMusicFiles, {
+import {
+	getMusicFilesInFolder,
 	getMusicFilesInFolders,
-} from "src/Utils/getAllMusicFiles";
+} from "src/Utils/musicFiles";
 
 /**
  * Create or edit a playlist: a name, the vault folders it plays from, and its own volume.
@@ -235,7 +236,7 @@ class EditPlaylistModal extends Modal {
 					count === 0 &&
 					!this.playlist.includeSubfolders &&
 					folders.some(
-						(folder) => getVaultMusicFiles(this.app, folder, true).length > 0
+						(folder) => getMusicFilesInFolder(this.app, folder, true).length > 0
 					)
 				) {
 					status += " Turn on \"Include subfolders\" to play the music in their subfolders.";

@@ -2,7 +2,7 @@ import type MinstrelPlugin from "main";
 import { useObsidianPluginContext } from "../Context/ObsidianPluginContext";
 
 /**
- * The plugin instance. The My Music view always provides it.
+ * The plugin instance. The song list view always provides it.
  */
 const usePlugin = (): MinstrelPlugin => {
 	const { plugin } = useObsidianPluginContext();

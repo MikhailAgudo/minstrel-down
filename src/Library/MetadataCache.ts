@@ -9,7 +9,7 @@ import {
 // The core build has no Node.js dependencies, so it also loads on mobile
 import { parseBuffer } from "music-metadata/lib/core";
 import { LocalMusicFile } from "src/Types/Interfaces";
-import { getMusicFileMimeType } from "src/Utils/getAllMusicFiles";
+import { getMusicFileMimeType } from "src/Utils/musicFiles";
 
 /**
  * Metadata of every music file that has been parsed, keyed by vault path and kept in a cache file in the

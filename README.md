@@ -95,7 +95,7 @@ How the code is organized:
 | `src/PlaylistPicker/` | The "Switch playlist" and "Switch ambience" search. |
 | `src/Settings/` | The settings tab, settings defaults and migrations from older versions. |
 | `src/Playlists.ts` | Helpers for playlist ids and folders. |
-| `React/`, `Views/` | The song list view. |
+| `src/SongList/` | The song list view (React). |
 | `test/` | Unit tests. |
 
 When the shape of the saved settings changes, bump `SETTINGS_VERSION` in `src/Settings/settingsData.ts` and add a step to `migrateSettings()`, with a test.

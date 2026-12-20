@@ -31,11 +31,11 @@ export function isMusicFile(file: TAbstractFile): file is TFile {
 /**
  * The music files in a vault folder ("/" is the whole vault), optionally including its subfolders.
  */
-const getVaultMusicFiles = (
+export function getMusicFilesInFolder(
 	app: App,
 	folderPath: string,
 	includeSubfolders = true
-): TFile[] => {
+): TFile[] {
 	const folder =
 		folderPath === "/"
 			? app.vault.getRoot()
@@ -60,7 +60,7 @@ const getVaultMusicFiles = (
 
 	traverse(folder);
 	return files;
-};
+}
 
 /**
  * The music files of several folders, each file once even when folders overlap.
@@ -72,11 +72,9 @@ export function getMusicFilesInFolders(
 ): TFile[] {
 	const files = new Map<string, TFile>();
 	folderPaths.forEach((folderPath) => {
-		getVaultMusicFiles(app, folderPath, includeSubfolders).forEach((file) =>
+		getMusicFilesInFolder(app, folderPath, includeSubfolders).forEach((file) =>
 			files.set(file.path, file)
 		);
 	});
 	return Array.from(files.values());
 }
-
-export default getVaultMusicFiles;
