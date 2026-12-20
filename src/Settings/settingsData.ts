@@ -1,10 +1,15 @@
-import { getFallbackPlaylistId, isValidPlaylistId } from "src/Playlists";
+import {
+	DEFAULT_PLAYLIST_VOLUME,
+	clampVolume,
+	getFallbackPlaylistId,
+	isValidPlaylistId,
+} from "src/Playlists";
 import { LocalMusicFile, Playlist } from "src/Types/Interfaces";
 
 /**
  * Bump this and add a step to migrateSettings() whenever the shape of the saved settings changes.
  */
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 
 /** Id given to the playlist made from the old My Music folder setting */
 export const MY_MUSIC_PLAYLIST_ID = "my-music";
@@ -22,6 +27,14 @@ export interface MinstrelSettings {
 	compactStatusBar: boolean;
 	/** Path of the current track, restored on startup */
 	currentTrackPath?: string;
+	/** Id of the playlist playing as ambience under the music, or "" for none */
+	ambiencePlaylist: string;
+	/** 0 to 100 */
+	ambienceVolume: number;
+	/** Whether the ambience was playing, so it can resume with autoplay */
+	ambiencePlaying: boolean;
+	/** How long the music fades out and in when skipping, switching playlists or pausing, in milliseconds. 0 turns fading off. */
+	fadeDuration: number;
 }
 
 export const DEFAULT_SETTINGS: MinstrelSettings = {
@@ -34,7 +47,14 @@ export const DEFAULT_SETTINGS: MinstrelSettings = {
 	scrollSongTitle: false,
 	compactStatusBar: false,
 	currentTrackPath: undefined,
+	ambiencePlaylist: "",
+	ambienceVolume: 50,
+	ambiencePlaying: false,
+	fadeDuration: 500,
 };
+
+/** Longest fade offered in the settings, in milliseconds */
+export const MAX_FADE_DURATION = 5000;
 
 export interface MigrationResult {
 	settings: MinstrelSettings;
@@ -73,6 +93,9 @@ export function migrateSettings(data: unknown): MigrationResult {
 	if (originalVersion < 2) {
 		migrateMyMusicToPlaylist(raw);
 	}
+	if (originalVersion < 3) {
+		migrateToMultipleFolders(raw);
+	}
 
 	const settings: MinstrelSettings = {
 		...DEFAULT_SETTINGS,
@@ -80,9 +103,30 @@ export function migrateSettings(data: unknown): MigrationResult {
 		settingsVersion: SETTINGS_VERSION,
 	};
 
+	settings.playlists = normalizePlaylists(settings.playlists);
+	settings.volume = clampVolume(settings.volume, DEFAULT_SETTINGS.volume);
+	settings.ambienceVolume = clampVolume(
+		settings.ambienceVolume,
+		DEFAULT_SETTINGS.ambienceVolume
+	);
+	settings.fadeDuration =
+		typeof settings.fadeDuration === "number" &&
+		Number.isFinite(settings.fadeDuration)
+			? Math.min(Math.max(settings.fadeDuration, 0), MAX_FADE_DURATION)
+			: DEFAULT_SETTINGS.fadeDuration;
+
 	// The saved playlist may have been removed
 	if (!isValidPlaylistId(settings, settings.playlist)) {
 		settings.playlist = getFallbackPlaylistId(settings);
+	}
+	if (
+		settings.ambiencePlaylist &&
+		!isValidPlaylistId(settings, settings.ambiencePlaylist)
+	) {
+		settings.ambiencePlaylist = "";
+	}
+	if (!settings.ambiencePlaylist) {
+		settings.ambiencePlaying = false;
 	}
 
 	result.settings = settings;
@@ -127,11 +171,12 @@ function migrateMyMusicToPlaylist(raw: RawData) {
 			: "";
 
 	if (myMusicFolder) {
+		// Still in the version 2 shape here: migrateToMultipleFolders() converts it
 		playlists.push({
 			id: MY_MUSIC_PLAYLIST_ID,
 			name: "My Music",
 			folder: myMusicFolder,
-		});
+		} as unknown as Playlist);
 	}
 	raw.playlists = playlists;
 	delete raw.myMusicFolderPath;
@@ -142,6 +187,56 @@ function migrateMyMusicToPlaylist(raw: RawData) {
 	} else if (selected.startsWith("CUSTOM_")) {
 		raw.playlist = selected.slice("CUSTOM_".length);
 	}
+}
+
+/**
+ * Version 2 to 3: a playlist can have several folders, can leave out subfolders, and has its own volume.
+ */
+function migrateToMultipleFolders(raw: RawData) {
+	if (!Array.isArray(raw.playlists)) {
+		return;
+	}
+	raw.playlists = (raw.playlists as Record<string, unknown>[]).map(
+		(playlist) => {
+			const { folder, ...rest } = playlist ?? {};
+			return {
+				...rest,
+				folders:
+					typeof folder === "string" && folder.trim()
+						? [folder.trim()]
+						: [],
+			};
+		}
+	);
+}
+
+/**
+ * Makes sure every playlist has every field, whatever is in data.json (for example after a hand edit).
+ */
+function normalizePlaylists(playlists: unknown): Playlist[] {
+	if (!Array.isArray(playlists)) {
+		return [];
+	}
+	return playlists
+		.filter(
+			(playlist): playlist is Record<string, unknown> =>
+				Boolean(playlist) &&
+				typeof playlist === "object" &&
+				typeof (playlist as Record<string, unknown>).id === "string"
+		)
+		.map((playlist) => ({
+			id: playlist.id as string,
+			name: typeof playlist.name === "string" ? playlist.name : "",
+			folders: Array.isArray(playlist.folders)
+				? playlist.folders.filter(isString)
+				: [],
+			includeSubfolders: playlist.includeSubfolders !== false,
+			volume: clampVolume(playlist.volume, DEFAULT_PLAYLIST_VOLUME),
+		}));
+}
+
+function isString(value: unknown): value is string {
+	return typeof value === "string";
 }
 
 function renameKey(raw: RawData, from: string, to: string) {

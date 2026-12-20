@@ -1,6 +1,7 @@
-import { Component, Notice, TFile } from "obsidian";
-import type MinstrelPlugin from "main";
+import { App, Component, Notice, TFile } from "obsidian";
+import type Library from "src/Library/Library";
 import PlayQueue from "src/Player/PlayQueue";
+import VolumeFader from "src/Player/VolumeFader";
 import { PLAYER_STATE } from "src/Types/Enums";
 import {
 	LocalMusicFile,
@@ -14,8 +15,31 @@ import Store from "src/Utils/Store";
  */
 const MAX_CONSECUTIVE_PLAYBACK_ERRORS = 5;
 
+export interface PlayerOptions {
+	app: App;
+	/** Where the tracks come from */
+	library: Library;
+	isShuffled: () => boolean;
+	/** The volume to play at, 0 to 1 (master or ambience volume, playlist volume and mute combined) */
+	getVolume: () => number;
+	/** In milliseconds. 0 turns fading off. */
+	getFadeDuration: () => number;
+	/** Called whenever a different track is loaded */
+	onTrackChanged?: () => void;
+	/** Loop a playlist of one track without a gap, for ambience loops */
+	loopSingleTrack?: boolean;
+	/** Added to notices so the user knows which player they're about, for example " (ambience)" */
+	noticeSuffix?: string;
+}
+
+/** A track being loaded, possibly waiting for the previous one to fade out */
+interface PendingLoad {
+	id: number;
+	autoplay: boolean;
+}
+
 /**
- * Plays the selected playlist's tracks through one audio element.
+ * Plays a playlist's tracks through one audio element. The plugin has two: the music and the ambience.
  */
 export default class Player extends Component {
 	/** What's playing and whether it's playing */
@@ -30,20 +54,26 @@ export default class Player extends Component {
 		currentTime: 0,
 	});
 
-	private plugin: MinstrelPlugin;
+	private options: PlayerOptions;
 	private audio: HTMLAudioElement;
+	private fader: VolumeFader;
 	private queue = new PlayQueue();
 	private currentPath: string | undefined;
 	private consecutiveErrors = 0;
+	private loadCount = 0;
+	private pendingLoad: PendingLoad | null = null;
+	/** Whether the audio is fading out to pause */
+	private pausing = false;
 
-	constructor(plugin: MinstrelPlugin) {
+	constructor(options: PlayerOptions) {
 		super();
-		this.plugin = plugin;
+		this.options = options;
 		this.audio = new Audio();
+		this.fader = new VolumeFader(this.audio);
 	}
 
 	onload() {
-		this.audio.volume = this.plugin.settings.volume / 100;
+		this.audio.volume = this.targetVolume;
 
 		this.registerDomEvent(this.audio, "play", () =>
 			this.publishStatus(PLAYER_STATE.PLAYING)
@@ -51,7 +81,9 @@ export default class Player extends Component {
 		this.registerDomEvent(this.audio, "pause", () =>
 			this.publishStatus(PLAYER_STATE.PAUSED)
 		);
-		this.registerDomEvent(this.audio, "ended", () => this.next());
+		this.registerDomEvent(this.audio, "ended", () =>
+			this.loadTrack(this.nextTrackPath(), true, false)
+		);
 		this.registerDomEvent(this.audio, "playing", () => {
 			this.consecutiveErrors = 0;
 		});
@@ -70,6 +102,7 @@ export default class Player extends Component {
 	}
 
 	onunload() {
+		this.fader.cancel();
 		// Release the audio buffers so nothing lingers after the plugin is disabled or reloaded
 		this.releaseAudioSource();
 	}
@@ -79,7 +112,7 @@ export default class Player extends Component {
 	}
 
 	get currentTrack(): LocalMusicFile | undefined {
-		return this.plugin.library.tracks
+		return this.options.library.tracks
 			.get()
 			.find((track) => track.fullPath === this.currentPath);
 	}
@@ -88,19 +121,46 @@ export default class Player extends Component {
 		return this.status.get().playerState === PLAYER_STATE.PLAYING;
 	}
 
+	/** Whether a track is loaded, playing or not */
+	get hasTrack(): boolean {
+		return this.currentTrack !== undefined;
+	}
+
+	/** The real duration of the loaded track, when known */
+	get duration(): number | undefined {
+		const duration = this.audio.duration;
+		return Number.isFinite(duration) ? duration : undefined;
+	}
+
+	get currentTime(): number {
+		return this.audio.currentTime;
+	}
+
 	private get trackPaths(): string[] {
-		return this.plugin.library.tracks.get().map((track) => track.fullPath);
+		return this.options.library.tracks.get().map((track) => track.fullPath);
 	}
 
 	private get shuffle(): boolean {
-		return this.plugin.settings.shuffle;
+		return this.options.isShuffled();
+	}
+
+	private get targetVolume(): number {
+		return Math.min(Math.max(this.options.getVolume(), 0), 1);
+	}
+
+	private get fadeDuration(): number {
+		return Math.max(this.options.getFadeDuration(), 0);
 	}
 
 	/**
 	 * Start the playlist from its first track, or a random one when shuffling.
 	 */
 	startPlaylist(autoplay: boolean) {
-		this.loadTrack(this.queue.first(this.trackPaths, this.shuffle), autoplay);
+		this.loadTrack(
+			this.queue.first(this.trackPaths, this.shuffle),
+			autoplay,
+			true
+		);
 	}
 
 	/**
@@ -110,30 +170,65 @@ export default class Player extends Component {
 		if (trackPath && this.trackPaths.includes(trackPath)) {
 			this.queue.reset();
 			this.queue.recordPlayed(trackPath);
-			this.loadTrack(trackPath, autoplay);
+			this.loadTrack(trackPath, autoplay, true);
 		} else {
 			this.startPlaylist(autoplay);
 		}
 	}
 
 	play() {
+		if (this.pendingLoad) {
+			// A track is loading after the previous one fades out: play it once it's loaded
+			this.pendingLoad.autoplay = true;
+			this.publishStatus(PLAYER_STATE.PLAYING);
+			return;
+		}
+
 		if (!this.audio.getAttribute("src")) {
 			// Nothing loaded yet, for example after switching folders
 			if (this.currentTrack) {
-				this.loadTrack(this.currentPath, true);
+				this.loadTrack(this.currentPath, true, true);
 			} else {
 				this.startPlaylist(true);
 			}
 		} else if (this.audio.error) {
 			// The loaded track failed to load while paused
 			this.skipUnplayableTrack();
-		} else {
-			this.playAudio();
+		} else if (this.audio.paused) {
+			this.startAudio(true);
+		} else if (this.pausing) {
+			// Pressed play again while fading out to pause: fade back in
+			this.pausing = false;
+			this.publishStatus(PLAYER_STATE.PLAYING);
+			this.fader.fadeTo(() => this.targetVolume, this.fadeDuration);
 		}
 	}
 
-	pause() {
+	async pause() {
+		if (this.pendingLoad) {
+			// Load the next track, but don't play it
+			this.pendingLoad.autoplay = false;
+			this.publishStatus(PLAYER_STATE.PAUSED);
+			return;
+		}
+		if (this.audio.paused || this.pausing) {
+			return;
+		}
+
+		if (this.fadeDuration > 0) {
+			this.pausing = true;
+			// Show it as paused right away, so the play button can bring it back during the fade
+			this.publishStatus(PLAYER_STATE.PAUSED);
+			const faded = await this.fader.fadeTo(() => 0, this.fadeDuration);
+			if (!faded || !this.pausing) {
+				// Play was pressed, or another track was loaded, during the fade
+				return;
+			}
+			this.pausing = false;
+		}
+
 		this.audio.pause();
+		this.audio.volume = this.targetVolume;
 	}
 
 	togglePlay() {
@@ -144,11 +239,29 @@ export default class Player extends Component {
 		}
 	}
 
+	/**
+	 * Stop playing and unload the track, for example when the ambience is turned off.
+	 */
+	async stop() {
+		this.pendingLoad = null;
+		this.loadCount++;
+		if (!this.audio.paused && this.fadeDuration > 0) {
+			const id = this.loadCount;
+			await this.fader.fadeTo(() => 0, this.fadeDuration);
+			if (id !== this.loadCount) {
+				// Something else started playing during the fade
+				return;
+			}
+		}
+		this.fader.cancel();
+		this.pausing = false;
+		this.releaseAudioSource();
+		this.audio.volume = this.targetVolume;
+		this.publishStatus(PLAYER_STATE.PAUSED);
+	}
+
 	next() {
-		this.loadTrack(
-			this.queue.next(this.trackPaths, this.currentPath, this.shuffle),
-			true
-		);
+		this.loadTrack(this.nextTrackPath(), true, true);
 	}
 
 	previous() {
@@ -162,7 +275,7 @@ export default class Player extends Component {
 			this.next();
 			return;
 		}
-		this.loadTrack(previous, true);
+		this.loadTrack(previous, true, true);
 	}
 
 	/**
@@ -173,7 +286,7 @@ export default class Player extends Component {
 			return;
 		}
 		this.queue.recordPlayed(trackPath);
-		this.loadTrack(trackPath, true);
+		this.loadTrack(trackPath, true, true);
 	}
 
 	/**
@@ -201,39 +314,95 @@ export default class Player extends Component {
 	}
 
 	/**
-	 * @param volume 0 to 100
+	 * Apply a change of volume, mute or playlist volume. A fade in progress follows the new volume by itself.
 	 */
-	setVolume(volume: number) {
-		this.audio.volume = volume / 100;
+	updateVolume() {
+		if (!this.fader.isFading) {
+			this.audio.volume = this.targetVolume;
+		}
+	}
+
+	private nextTrackPath(): string | undefined {
+		return this.queue.next(this.trackPaths, this.currentPath, this.shuffle);
 	}
 
 	/**
 	 * Load a track (or nothing) into the audio element, and start playing it if asked.
+	 * When something is playing, it fades out first, and the new track fades in.
+	 *
+	 * @param fadeIn whether to fade the new track in. Not wanted when one track simply follows another.
 	 */
-	private loadTrack(trackPath: string | undefined, autoplay: boolean) {
+	private async loadTrack(
+		trackPath: string | undefined,
+		autoplay: boolean,
+		fadeIn: boolean
+	) {
+		const load: PendingLoad = { id: ++this.loadCount, autoplay };
+		const wasAudible =
+			Boolean(this.audio.getAttribute("src")) &&
+			!this.audio.paused &&
+			!this.pausing;
+		this.pausing = false;
+
+		// Show the new track right away, even while the old one fades out
 		this.currentPath = trackPath;
+		this.publishStatus(
+			autoplay ? PLAYER_STATE.PLAYING : PLAYER_STATE.PAUSED
+		);
+		this.options.onTrackChanged?.();
+
+		if (wasAudible && this.fadeDuration > 0) {
+			this.pendingLoad = load;
+			await this.fader.fadeTo(() => 0, this.fadeDuration);
+			if (load.id !== this.loadCount) {
+				// Another track was picked during the fade: that load takes over
+				return;
+			}
+			this.pendingLoad = null;
+		}
+		this.fader.cancel();
+
 		// Release the previous track's media resources before loading the next one
 		this.releaseAudioSource();
 
 		const track = this.currentTrack;
 		if (track) {
-			const file = this.plugin.app.vault.getAbstractFileByPath(
+			const file = this.options.app.vault.getAbstractFileByPath(
 				track.fullPath
 			);
 			if (file instanceof TFile) {
-				this.audio.src = this.plugin.app.vault.getResourcePath(file);
-			} else if (autoplay) {
+				this.audio.src = this.options.app.vault.getResourcePath(file);
+			} else if (load.autoplay) {
 				// The file was moved or deleted since the playlist was indexed
 				this.skipUnplayableTrack();
 				return;
 			}
 		}
+		this.audio.loop =
+			Boolean(this.options.loopSingleTrack) && this.trackPaths.length === 1;
 
 		this.publishStatus(PLAYER_STATE.PAUSED);
-		if (track && autoplay) {
+		if (track && load.autoplay) {
+			this.startAudio(fadeIn || wasAudible);
+		} else {
+			this.audio.volume = this.targetVolume;
+		}
+	}
+
+	/**
+	 * Start the loaded audio, fading it in if asked and fading is on.
+	 */
+	private startAudio(fadeIn: boolean) {
+		this.pausing = false;
+		if (fadeIn && this.fadeDuration > 0) {
+			this.audio.volume = 0;
+			this.playAudio();
+			this.fader.fadeTo(() => this.targetVolume, this.fadeDuration);
+		} else {
+			this.fader.cancel();
+			this.audio.volume = this.targetVolume;
 			this.playAudio();
 		}
-		this.plugin.onTrackChanged();
 	}
 
 	private publishStatus(playerState: PLAYER_STATE) {
@@ -283,7 +452,7 @@ export default class Player extends Component {
 		if (this.consecutiveErrors >= maxErrors) {
 			this.consecutiveErrors = 0;
 			new Notice(
-				"Minstrel: Stopped playback because several tracks in a row could not be played."
+				`Minstrel: Stopped playback${this.options.noticeSuffix ?? ""} because several tracks in a row could not be played.`
 			);
 			this.releaseAudioSource();
 			this.publishStatus(PLAYER_STATE.PAUSED);
@@ -291,7 +460,7 @@ export default class Player extends Component {
 		}
 
 		new Notice(
-			`Minstrel: Skipped "${track?.title ?? track?.fileName}" because it could not be played.`
+			`Minstrel: Skipped "${track?.title ?? track?.fileName}" because it could not be played${this.options.noticeSuffix ?? ""}.`
 		);
 		this.next();
 	}

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+	clampVolume,
+	createPlaylist,
 	findPlaylist,
+	findPlaylistByName,
 	getFallbackPlaylistId,
-	getPlaylistFolder,
+	getPlayablePlaylists,
+	getPlaylistFolders,
+	getPlaylistVolumeFraction,
 	isValidPlaylistId,
 	renameFolderInPlaylists,
 } from "src/Playlists";
@@ -11,20 +16,40 @@ import { isPathInFolder, moveFolderPath } from "src/Utils/paths";
 const makeSettings = () => ({
 	playlist: "a",
 	playlists: [
-		{ id: "a", name: "A", folder: "Music/Tavern" },
-		{ id: "b", name: "B", folder: "" },
-		{ id: "c", name: "C", folder: "Music" },
+		createPlaylist("a", "Tavern", ["Music/Tavern"]),
+		createPlaylist("b", "B", [" "]),
+		{ ...createPlaylist("c", "C", ["Music", "Ambience/Rain", "Music "]), volume: 40 },
 	],
 });
 
 describe("playlists", () => {
 	it("finds playlists and their folders", () => {
 		const settings = makeSettings();
-		expect(findPlaylist(settings)?.name).toBe("A");
-		expect(getPlaylistFolder(settings)).toBe("Music/Tavern");
-		expect(getPlaylistFolder(settings, "c")).toBe("Music");
-		expect(getPlaylistFolder(settings, "b")).toBeNull();
-		expect(getPlaylistFolder(settings, "missing")).toBeNull();
+		expect(findPlaylist(settings)?.name).toBe("Tavern");
+		expect(getPlaylistFolders(settings)).toEqual(["Music/Tavern"]);
+		// Trimmed, without duplicates
+		expect(getPlaylistFolders(settings, "c")).toEqual(["Music", "Ambience/Rain"]);
+		expect(getPlaylistFolders(settings, "b")).toEqual([]);
+		expect(getPlaylistFolders(settings, "missing")).toEqual([]);
+		expect(getPlayablePlaylists(settings).map((p) => p.id)).toEqual(["a", "c"]);
+	});
+
+	it("finds playlists by name, ignoring case, or by id", () => {
+		const settings = makeSettings();
+		expect(findPlaylistByName(settings, " tavern ")?.id).toBe("a");
+		expect(findPlaylistByName(settings, "c")?.id).toBe("c");
+		expect(findPlaylistByName(settings, "nope")).toBeUndefined();
+		expect(findPlaylistByName(settings, "")).toBeUndefined();
+	});
+
+	it("knows each playlist's volume", () => {
+		const settings = makeSettings();
+		expect(getPlaylistVolumeFraction(settings, "c")).toBe(0.4);
+		expect(getPlaylistVolumeFraction(settings, "a")).toBe(1);
+		expect(getPlaylistVolumeFraction(settings, "")).toBe(1);
+		expect(clampVolume(140)).toBe(100);
+		expect(clampVolume(-1)).toBe(0);
+		expect(clampVolume(NaN, 25)).toBe(25);
 	});
 
 	it("knows which playlists can be played", () => {
@@ -46,8 +71,8 @@ describe("folder renames", () => {
 	it("moves playlists in or inside the renamed folder", () => {
 		const settings = makeSettings();
 		expect(renameFolderInPlaylists(settings, "Music", "Audio")).toBe(true);
-		expect(settings.playlists[0].folder).toBe("Audio/Tavern");
-		expect(settings.playlists[2].folder).toBe("Audio");
+		expect(settings.playlists[0].folders).toEqual(["Audio/Tavern"]);
+		expect(settings.playlists[2].folders).toEqual(["Audio", "Ambience/Rain", "Music "]);
 	});
 
 	it("leaves folders that only share a prefix", () => {

@@ -1,9 +1,8 @@
-import { Component, Debouncer, Notice, TAbstractFile, TFolder, debounce } from "obsidian";
-import type MinstrelPlugin from "main";
-import MetadataCache from "src/Library/MetadataCache";
-import { findPlaylist, getPlaylistFolder } from "src/Playlists";
+import { App, Component, Debouncer, Notice, TAbstractFile, TFile, TFolder, debounce } from "obsidian";
+import type MetadataCache from "src/Library/MetadataCache";
+import { PlaylistSettings, findPlaylist, getPlaylistFolders } from "src/Playlists";
 import { LocalMusicFile } from "src/Types/Interfaces";
-import getVaultMusicFiles, { isMusicFile } from "src/Utils/getAllMusicFiles";
+import { getMusicFilesInFolders, isMusicFile } from "src/Utils/getAllMusicFiles";
 import { isPathInFolder } from "src/Utils/paths";
 import Store from "src/Utils/Store";
 
@@ -32,32 +31,33 @@ const REASON_PRIORITY: Record<RefreshReason, number> = {
 	manual: 2,
 };
 
+export interface LibraryOptions {
+	app: App;
+	settings: () => PlaylistSettings;
+	metadataCache: MetadataCache;
+	/** Id of the playlist this library follows */
+	getPlaylistId: () => string;
+	/** Tells the user what was empty, for example "playlist" or "ambience" */
+	label: string;
+}
+
 /**
- * The songs of the selected playlist, kept in sync with the vault.
+ * The songs of one selected playlist (the music, or the ambience), kept in sync with the vault.
  */
 export default class Library extends Component {
 	/** The selected playlist's songs */
 	tracks: Store<LocalMusicFile[]> = new Store<LocalMusicFile[]>([]);
 
-	private plugin: MinstrelPlugin;
-	private metadataCache: MetadataCache;
+	private options: LibraryOptions;
 	private refreshSoon: Debouncer<[], Promise<void>>;
 	private running: { playlistId: string; promise: Promise<void> } | null =
 		null;
 	private queued: Promise<void> | null = null;
 	private reason: RefreshReason = "background";
 
-	constructor(plugin: MinstrelPlugin) {
+	constructor(options: LibraryOptions) {
 		super();
-		this.plugin = plugin;
-		// Song metadata lives in its own cache file rather than in data.json, so saving settings stays cheap
-		this.metadataCache = new MetadataCache(
-			plugin.app,
-			`${
-				plugin.manifest.dir ??
-				`${plugin.app.vault.configDir}/plugins/${plugin.manifest.id}`
-			}/metadata-cache.json`
-		);
+		this.options = options;
 		this.refreshSoon = debounce(
 			() => this.refresh("background"),
 			REFRESH_DELAY,
@@ -65,18 +65,12 @@ export default class Library extends Component {
 		);
 	}
 
-	/**
-	 * Loads the metadata cache. The first time, it's filled from the index older versions kept in data.json.
-	 */
-	async loadCache(legacyIndex: LocalMusicFile[]) {
-		if (!(await this.metadataCache.load())) {
-			this.metadataCache.seed(legacyIndex);
-		}
-	}
-
 	onunload() {
 		this.refreshSoon.cancel();
-		this.metadataCache.flush();
+	}
+
+	get playlistId(): string {
+		return this.options.getPlaylistId();
 	}
 
 	/**
@@ -89,7 +83,7 @@ export default class Library extends Component {
 		if (REASON_PRIORITY[reason] > REASON_PRIORITY[this.reason]) {
 			this.reason = reason;
 		}
-		const playlistId = this.plugin.settings.playlist;
+		const playlistId = this.playlistId;
 
 		// Already indexing this playlist: run once more when it's done, so changes made meanwhile are picked up.
 		// Several calls in the meantime share that one extra run.
@@ -114,11 +108,13 @@ export default class Library extends Component {
 	}
 
 	private async index(playlistId: string) {
-		const playlist = findPlaylist(this.plugin.settings, playlistId);
-		const folder = getPlaylistFolder(this.plugin.settings, playlistId);
+		const settings = this.options.settings();
+		const playlist = findPlaylist(settings, playlistId);
+		const folders = getPlaylistFolders(settings, playlistId);
 
-		if (!playlist || folder === null) {
-			if (this.reason !== "background") {
+		if (!playlist || folders.length === 0) {
+			// No ambience is a normal state; no music playlist means there's nothing to play
+			if (this.reason !== "background" && this.options.label === "playlist") {
 				new Notice(
 					"Minstrel: Add a playlist in the Minstrel settings to start playing music."
 				);
@@ -131,10 +127,16 @@ export default class Library extends Component {
 			new Notice(`Minstrel: Indexing "${playlist.name}"...`);
 		}
 
-		const songs = await this.indexFolder(folder);
+		const songs = await this.indexFiles(
+			getMusicFilesInFolders(
+				this.options.app,
+				folders,
+				playlist.includeSubfolders
+			)
+		);
 
 		// The user may have switched playlists while indexing. Don't overwrite the new one.
-		if (this.plugin.settings.playlist !== playlistId) {
+		if (this.playlistId !== playlistId) {
 			return;
 		}
 
@@ -142,7 +144,9 @@ export default class Library extends Component {
 
 		if (songs.length === 0 && this.reason !== "background") {
 			new Notice(
-				`Minstrel: No music files were found in "${folder}" for the playlist "${playlist.name}".`
+				`Minstrel: No music files were found in the ${
+					folders.length === 1 ? `folder "${folders[0]}"` : "folders"
+				} of the ${this.options.label} "${playlist.name}".`
 			);
 		} else if (this.reason === "manual") {
 			new Notice(
@@ -152,17 +156,18 @@ export default class Library extends Component {
 	}
 
 	/**
-	 * Builds the metadata index for every music file in a folder, a few files at a time.
+	 * Builds the metadata index for the given music files, a few files at a time.
 	 */
-	async indexFolder(folderPath: string): Promise<LocalMusicFile[]> {
-		const files = getVaultMusicFiles(this.plugin.app, folderPath);
+	private async indexFiles(files: TFile[]): Promise<LocalMusicFile[]> {
 		const songs: LocalMusicFile[] = new Array(files.length);
 		let nextFile = 0;
 
 		const worker = async () => {
 			while (nextFile < files.length) {
 				const index = nextFile++;
-				songs[index] = await this.metadataCache.get(files[index]);
+				songs[index] = await this.options.metadataCache.get(
+					files[index]
+				);
 			}
 		};
 
@@ -177,55 +182,26 @@ export default class Library extends Component {
 	}
 
 	/**
-	 * Keep the playlist in sync with the vault: music files added, removed, changed or moved in the playing
-	 * folder update the playlist a moment later, instead of re-scanning the whole folder on a timer.
-	 *
-	 * Call once the layout is ready: before that, the vault fires a create event for every file.
+	 * Schedules a refresh when a music file or folder changed in (or around) the playlist's folders.
+	 * Called by the plugin for every vault create, modify, delete and rename.
 	 */
-	registerVaultEvents() {
-		const { vault } = this.plugin.app;
-
-		this.registerEvent(
-			vault.on("create", (file) => this.onVaultChange(file, file.path))
-		);
-		this.registerEvent(
-			vault.on("modify", (file) => this.onVaultChange(file, file.path))
-		);
-		this.registerEvent(
-			vault.on("delete", (file) => {
-				this.metadataCache.delete(file.path);
-				this.onVaultChange(file, file.path);
-			})
-		);
-		this.registerEvent(
-			vault.on("rename", (file, oldPath) => {
-				this.metadataCache.rename(oldPath, file.path);
-				if (file instanceof TFolder) {
-					this.plugin.onFolderRenamed(oldPath, file.path);
-				}
-				this.onVaultChange(file, file.path, oldPath);
-			})
-		);
-	}
-
-	/**
-	 * Schedules a refresh when a music file or folder changed in (or around) the playing folder.
-	 */
-	private onVaultChange(file: TAbstractFile, ...paths: string[]) {
+	onVaultChange(file: TAbstractFile, ...paths: string[]) {
 		if (!(file instanceof TFolder) && !isMusicFile(file)) {
 			return;
 		}
 
-		const folder = getPlaylistFolder(this.plugin.settings);
-		if (folder === null) {
-			return;
-		}
+		const folders = getPlaylistFolders(
+			this.options.settings(),
+			this.playlistId
+		);
 
-		const affectsPlaylist = paths.some(
-			(path) =>
-				isPathInFolder(path, folder) ||
-				// A folder containing the playlist folder was moved or deleted
-				(file instanceof TFolder && isPathInFolder(folder, path))
+		const affectsPlaylist = folders.some((folder) =>
+			paths.some(
+				(path) =>
+					isPathInFolder(path, folder) ||
+					// A folder containing the playlist folder was moved or deleted
+					(file instanceof TFolder && isPathInFolder(folder, path))
+			)
 		);
 
 		if (affectsPlaylist) {
