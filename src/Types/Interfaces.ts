@@ -20,6 +20,10 @@ export interface LocalMusicFile {
 	artist: string | undefined | null;
 	album: string | undefined | null;
 	duration: number | undefined | null;
+	/** File modified time when the metadata was read, used to skip unchanged files on re-index */
+	mtime?: number;
+	/** File size when the metadata was read, used to skip unchanged files on re-index */
+	size?: number;
 }
 
 export interface LocalPlayerState {
