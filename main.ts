@@ -101,7 +101,7 @@ export default class MinstrelPlugin extends Plugin {
 				settings: () => this.settings,
 				metadataCache: this.metadataCache,
 				getPlaylistId: () => this.settings.playlist,
-				label: "playlist",
+				role: "music",
 			})
 		);
 		this.player = this.addChild(
@@ -122,7 +122,7 @@ export default class MinstrelPlugin extends Plugin {
 				settings: () => this.settings,
 				metadataCache: this.metadataCache,
 				getPlaylistId: () => this.settings.ambiencePlaylist,
-				label: "ambience",
+				role: "ambience",
 			})
 		);
 		this.ambiencePlayer = this.addChild(

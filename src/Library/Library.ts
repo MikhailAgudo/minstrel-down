@@ -1,7 +1,7 @@
 import { App, Component, Debouncer, Notice, TAbstractFile, TFile, TFolder, debounce } from "obsidian";
 import type MetadataCache from "src/Library/MetadataCache";
 import { PlaylistSettings, findPlaylist, getPlaylistFolders } from "src/Playlists";
-import { LocalMusicFile } from "src/Types/Interfaces";
+import { LocalMusicFile, PlaylistRole } from "src/Types/Interfaces";
 import { getMusicFilesInFolders, isMusicFile } from "src/Utils/musicFiles";
 import { isPathInFolder } from "src/Utils/paths";
 import Store from "src/Utils/Store";
@@ -37,9 +37,15 @@ export interface LibraryOptions {
 	metadataCache: MetadataCache;
 	/** Id of the playlist this library follows */
 	getPlaylistId: () => string;
-	/** Tells the user what was empty, for example "playlist" or "ambience" */
-	label: string;
+	/** Whether this library holds the music or the ambience. Decides how notices word things. */
+	role: PlaylistRole;
 }
+
+/** How notices name the playlist of each role */
+const ROLE_NOUN: Record<PlaylistRole, string> = {
+	music: "playlist",
+	ambience: "ambience",
+};
 
 /**
  * The songs of one selected playlist (the music, or the ambience), kept in sync with the vault.
@@ -114,7 +120,7 @@ export default class Library extends Component {
 
 		if (!playlist || folders.length === 0) {
 			// No ambience is a normal state; no music playlist means there's nothing to play
-			if (this.reason !== "background" && this.options.label === "playlist") {
+			if (this.reason !== "background" && this.options.role === "music") {
 				new Notice(
 					"Minstrel: Add a playlist in the Minstrel settings to start playing music."
 				);
@@ -146,7 +152,7 @@ export default class Library extends Component {
 			new Notice(
 				`Minstrel: No music files were found in the ${
 					folders.length === 1 ? `folder "${folders[0]}"` : "folders"
-				} of the ${this.options.label} "${playlist.name}".`
+				} of the ${ROLE_NOUN[this.options.role]} "${playlist.name}".`
 			);
 		} else if (this.reason === "manual") {
 			new Notice(
