@@ -15,6 +15,7 @@ const makeApp = (existing: string[]) => {
 	const files = new Map<string, string>();
 	const paths = new Set(existing);
 	const app = {
+		workspace: { layoutReady: true },
 		vault: {
 			adapter: {
 				exists: async (path: string) => files.has(path),
@@ -93,6 +94,35 @@ describe("MetadataCache", () => {
 		expect((await reloaded.get(file("Music/Moved/a.mp3"))).title).toBe(
 			"A"
 		);
+	});
+
+	it("keeps entries for files the vault hasn't loaded yet while Obsidian starts", async () => {
+		const { app, files } = makeApp([]);
+		app.workspace.layoutReady = false;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const cache = new MetadataCache(app as any, CACHE_PATH);
+		cache.seed([song("Music/a.mp3", "A")]);
+
+		await cache.save();
+		const saved = JSON.parse(files.get(CACHE_PATH) as string);
+		expect(saved).toHaveLength(1);
+	});
+
+	it("doesn't write the cache back after loading it", async () => {
+		const { app, files } = makeApp(["Music/a.mp3"]);
+		files.set(CACHE_PATH, JSON.stringify([song("Music/a.mp3", "A")]));
+		let writes = 0;
+		const write = app.vault.adapter.write;
+		app.vault.adapter.write = async (path: string, data: string) => {
+			writes++;
+			return write(path, data);
+		};
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const cache = new MetadataCache(app as any, CACHE_PATH);
+		expect(await cache.load()).toBe(true);
+
+		cache.flush();
+		expect(writes).toBe(0);
 	});
 
 	it("reports a missing cache file", async () => {

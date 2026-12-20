@@ -538,6 +538,13 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
+	 * Save settings a moment later, for changes that come many at a time, such as dragging a slider.
+	 */
+	requestSaveSettings() {
+		this.saveSettingsSoon();
+	}
+
+	/**
 	 * Save settings to data.json in the plugin folder.
 	 */
 	async saveSettings() {
