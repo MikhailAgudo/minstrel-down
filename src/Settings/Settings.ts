@@ -16,7 +16,6 @@ export interface SoundscapesPluginSettings {
 	customSoundscapes: CustomSoundscape[];
 	myMusicIndex: LocalMusicFile[];
 	myMusicFolderPath: string;
-	reindexFrequency: string;
 	myMusicShuffle: boolean;
 	currentTrackIndex: number;
 	/** Path of the current track. Used to restore it, since its position in the index changes as files are added or removed. */
@@ -31,7 +30,6 @@ export const DEFAULT_SETTINGS: SoundscapesPluginSettings = {
 	customSoundscapes: [],
 	myMusicIndex: [],
 	myMusicFolderPath: "",
-	reindexFrequency: "5",
 	myMusicShuffle: true,
 	currentTrackIndex: 0,
 };
@@ -230,32 +228,16 @@ export class SoundscapesSettingsTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
-			.setName("Periodic re-index")
+			.setName("Re-index playlist")
 			.setDesc(
-				"To keep your music library up to date, the plugin needs to occasionally re-index from your music folder. You can disable this if you would prefer to manually trigger re-indexes. Re-indexes will also be triggered on startup of Obsidian or when the Soundscape or music folder path are changed."
+				"Playlists update automatically when music files are added, removed or moved in their folder. Use this if a playlist seems out of date."
 			)
-			.addDropdown((component) => {
-				component.addOption("never", "Never");
-				component.addOption("5", "5 Minutes (default)");
-				component.addOption("15", "15 Minutes");
-				component.addOption("30", "30 Minutes");
-				component.addOption("60", "60 Minutes");
-				component.addOption("1440", "Daily");
-
-				component.setValue(this.plugin.settings.reindexFrequency);
-
-				component.onChange((value) => {
-					this.plugin.settings.reindexFrequency = value;
-					this.plugin.saveSettings();
-					this.display();
-				});
-			})
 			.addExtraButton((component) => {
 				component.setIcon("folder-sync");
 				component.setTooltip("Re-index now");
 
 				component.onClick(() => {
-					this.plugin.indexMusicLibrary();
+					this.plugin.reindexNow();
 				});
 			});
 	}

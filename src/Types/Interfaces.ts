@@ -26,10 +26,13 @@ export interface LocalMusicFile {
 	size?: number;
 }
 
+export interface PlaybackTime {
+	currentTime?: number | undefined;
+}
+
 export interface LocalPlayerState {
 	currentTrack?: LocalMusicFile | undefined;
 	playerState?: PLAYER_STATE | undefined;
-	currentTime?: number | undefined;
 	/** Duration reported by the audio element, which can differ from the duration in the file's tags */
 	duration?: number | undefined;
 }

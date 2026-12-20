@@ -4,17 +4,23 @@ import {
 	setIcon,
 	Notice,
 	WorkspaceLeaf,
+	TAbstractFile,
 	TFile,
+	TFolder,
+	Debouncer,
 } from "obsidian";
-import fs from "fs";
-import path from "path";
-import { parseBuffer } from "music-metadata";
 import Observable from "src/Utils/Observable";
 import { ReactView, SOUNDSCAPES_REACT_VIEW } from "./Views/ReactView";
 import getVaultMusicFiles, {
-	getMusicFileMimeType,
+	isMusicFile,
+	isPathInFolder,
 } from "src/Utils/getAllMusicFiles";
-import { LocalMusicFile, LocalPlayerState } from "src/Types/Interfaces";
+import MetadataCache from "src/Library/MetadataCache";
+import {
+	LocalMusicFile,
+	LocalPlayerState,
+	PlaybackTime,
+} from "src/Types/Interfaces";
 import { PLAYER_STATE, SOUNDSCAPE_TYPE } from "src/Types/Enums";
 import SOUNDSCAPES from "src/Soundscapes";
 import {
@@ -35,8 +41,7 @@ if (process.env.NODE_ENV === "development") {
 }
 
 /**
- * How many files are read and parsed for metadata at the same time while indexing.
- * Each file is loaded fully into memory to be parsed, so this caps peak memory use.
+ * How many files are parsed for metadata at the same time while indexing.
  */
 const INDEX_CONCURRENCY = 4;
 
@@ -66,19 +71,23 @@ export default class SoundscapesPlugin extends Plugin {
 	debouncedSaveSettings: Function;
 	soundscapeType: SOUNDSCAPE_TYPE;
 	currentTrackIndex: number = 0;
-	reindexTimer: NodeJS.Timeout | null = null;
 	recentTracks: number[] = [];
 	historyPosition: number = -1;
+	metadataCache: MetadataCache;
 	/**
-	 * Metadata of every music file parsed this session, keyed by vault path.
-	 * Lets re-indexes skip files that haven't changed instead of reading the whole library again.
+	 * The current playback position. Kept apart from localPlayerStateObservable because it changes several
+	 * times a second, and only the seek bar needs it.
 	 */
-	metadataCache: Map<string, LocalMusicFile> = new Map();
+	playbackTimeObservable: Observable;
 	consecutivePlaybackErrors: number = 0;
 	musicIndexPromise: Promise<void> | null = null;
+	musicIndexNotify: boolean = false;
+	debouncedRefreshActivePlaylist: Debouncer<[], Promise<void>>;
 
 	async onload() {
 		await this.loadSettings();
+		// Read before anything saves settings: the playlist isn't loaded yet, so a save would clear it
+		const savedTrackPath = this.settings.currentTrackPath;
 
 		// Fall back to a playlist that exists if the saved one was removed (or is an old Soundscapes preset)
 		if (!this.isValidSoundscape(this.settings.soundscape)) {
@@ -88,30 +97,34 @@ export default class SoundscapesPlugin extends Plugin {
 		// Persist the current track when closing and opening. Prefer the saved path, since the index position
 		// changes whenever files are added or removed.
 		this.currentTrackIndex = this.settings.currentTrackIndex;
-		this.restoreCurrentTrack(this.settings.currentTrackPath);
 		this.settingsObservable = new Observable(this.settings);
 		this.localPlayerStateObservable = new Observable({});
+		this.playbackTimeObservable = new Observable({});
 		this.debouncedSaveSettings = debounce(
 			() => this.saveSettings(),
 			500,
 			true
 		);
 
-		// Seed the metadata cache with the persisted index so unchanged files aren't parsed again
-		this.settings.myMusicIndex.forEach((song) => {
-			if (song.mtime !== undefined && song.size !== undefined) {
-				this.metadataCache.set(song.fullPath, song);
-			}
-		});
-		this.registerEvent(
-			this.app.vault.on("delete", (file) =>
-				this.metadataCache.delete(file.path)
-			)
+		// Song metadata lives in its own cache file rather than in data.json, so saving settings stays cheap.
+		// Older versions kept the playlist in data.json: use it to fill the cache the first time.
+		this.metadataCache = new MetadataCache(
+			this.app,
+			`${
+				this.manifest.dir ??
+				`${this.app.vault.configDir}/plugins/${this.manifest.id}`
+			}/metadata-cache.json`
 		);
-		this.registerEvent(
-			this.app.vault.on("rename", (_file, oldPath) =>
-				this.metadataCache.delete(oldPath)
-			)
+		if (!(await this.metadataCache.load())) {
+			this.metadataCache.seed(this.settings.myMusicIndex);
+		}
+		// The playlist is rebuilt from the vault (and the cache) once the layout is ready
+		this.settings.myMusicIndex = [];
+
+		this.debouncedRefreshActivePlaylist = debounce(
+			() => this.refreshActivePlaylist(),
+			2000,
+			true
 		);
 
 		this.statusBarItem = this.addStatusBarItem();
@@ -143,17 +156,16 @@ export default class SoundscapesPlugin extends Plugin {
 
 		if (this.settings.soundscape === SOUNDSCAPE_TYPE.MY_MUSIC) {
 			this.ribbonButton.show();
-
-			// Delay this so startup isn't impacted
-			setTimeout(() => {
-				this.indexMusicLibrary();
-			}, 1000);
-		} else if (this.isCustomSoundscape(this.settings.soundscape)) {
-			// Pick up files added to or removed from the playlist folder since the last session
-			setTimeout(() => {
-				this.refreshCustomPlaylist();
-			}, 1000);
 		}
+
+		// Wait for the vault to finish loading before reading it. Vault events registered earlier would also
+		// fire once for every file in the vault during startup.
+		this.app.workspace.onLayoutReady(async () => {
+			this.registerVaultEvents();
+			await this.refreshActivePlaylist();
+			this.restoreCurrentTrack(savedTrackPath);
+			this.onSoundscapeChange(this.settings.autoplay);
+		});
 
 		// Adding commands to be run from command palette or bind a hotkey to them
 		this.addCommand({
@@ -189,17 +201,14 @@ export default class SoundscapesPlugin extends Plugin {
 	}
 
 	onunload() {
-		// Clear any timers if they exist
-		if (this.reindexTimer) {
-			clearTimeout(this.reindexTimer);
-		}
+		this.debouncedRefreshActivePlaylist?.cancel();
 
 		// Explicitly destroy the audio element to release all audio buffers
 		// and prevent memory leaks after the plugin is disabled/reloaded.
 		if (this.localPlayer) {
 			this.releaseAudioSource();
 		}
-		this.metadataCache.clear();
+		this.metadataCache?.flush();
 	}
 
 	/**
@@ -285,9 +294,25 @@ export default class SoundscapesPlugin extends Plugin {
 	}
 
 	/**
-	 * Re-index the selected custom playlist's folder without interrupting the track that's playing.
+	 * The folder the selected playlist plays from, or null when there is none.
 	 */
-	async refreshCustomPlaylist() {
+	getActiveFolder(): string | null {
+		if (this.settings.soundscape === SOUNDSCAPE_TYPE.MY_MUSIC) {
+			return this.settings.myMusicFolderPath.trim() || null;
+		}
+		return this.getCurrentCustomSoundscape()?.folder || null;
+	}
+
+	/**
+	 * Re-index the selected playlist's folder without interrupting the track that's playing.
+	 * Only new or changed files are parsed; the rest come from the metadata cache.
+	 */
+	async refreshActivePlaylist() {
+		if (this.settings.soundscape === SOUNDSCAPE_TYPE.MY_MUSIC) {
+			await this.indexMusicLibrary({ notify: false });
+			return;
+		}
+
 		const soundscape = this.settings.soundscape;
 		const customSoundscape = this.getCurrentCustomSoundscape();
 		if (!customSoundscape || !customSoundscape.folder) {
@@ -302,7 +327,108 @@ export default class SoundscapesPlugin extends Plugin {
 		}
 
 		this.replaceTrackIndex(songs);
-		this.saveSettings();
+		this.debouncedSaveSettings();
+	}
+
+	/**
+	 * Re-index the selected playlist because the user asked to, with progress notices.
+	 */
+	async reindexNow() {
+		if (this.settings.soundscape === SOUNDSCAPE_TYPE.MY_MUSIC) {
+			await this.indexMusicLibrary({ notify: true });
+			return;
+		}
+
+		await this.refreshActivePlaylist();
+		new Notice(
+			`Soundscapes: Indexing complete. ${this.settings.myMusicIndex.length} songs were indexed.`
+		);
+	}
+
+	/**
+	 * Keep the playlist in sync with the vault: music files added, removed, changed or moved in the playing
+	 * folder update the playlist a moment later, instead of re-scanning the whole folder on a timer.
+	 */
+	registerVaultEvents() {
+		const { vault } = this.app;
+
+		this.registerEvent(
+			vault.on("create", (file) => this.onVaultChange(file, file.path))
+		);
+		this.registerEvent(
+			vault.on("modify", (file) => this.onVaultChange(file, file.path))
+		);
+		this.registerEvent(
+			vault.on("delete", (file) => {
+				this.metadataCache.delete(file.path);
+				this.onVaultChange(file, file.path);
+			})
+		);
+		this.registerEvent(
+			vault.on("rename", (file, oldPath) => {
+				this.metadataCache.rename(oldPath, file.path);
+				if (file instanceof TFolder) {
+					this.updateFoldersAfterRename(oldPath, file.path);
+				}
+				this.onVaultChange(file, file.path, oldPath);
+			})
+		);
+	}
+
+	/**
+	 * Schedules a playlist refresh when a music file or folder changed in (or around) the playing folder.
+	 */
+	onVaultChange(file: TAbstractFile, ...paths: string[]) {
+		if (!(file instanceof TFolder) && !isMusicFile(file)) {
+			return;
+		}
+
+		const activeFolder = this.getActiveFolder();
+		if (activeFolder === null) {
+			return;
+		}
+
+		const affectsPlaylist = paths.some(
+			(path) =>
+				isPathInFolder(path, activeFolder) ||
+				// A folder containing the playlist folder was moved or deleted
+				(file instanceof TFolder && isPathInFolder(activeFolder, path))
+		);
+
+		if (affectsPlaylist) {
+			this.debouncedRefreshActivePlaylist();
+		}
+	}
+
+	/**
+	 * Playlists store their folder as a path. When a folder is renamed or moved, point every playlist
+	 * (and the My Music path) that used it, or a folder inside it, at the new location.
+	 */
+	updateFoldersAfterRename(oldPath: string, newPath: string) {
+		const moveFolder = (folder: string) =>
+			folder === oldPath || folder.startsWith(`${oldPath}/`)
+				? newPath + folder.slice(oldPath.length)
+				: folder;
+
+		let changed = false;
+
+		this.settings.customSoundscapes.forEach((customSoundscape) => {
+			const folder = moveFolder(customSoundscape.folder);
+			if (folder !== customSoundscape.folder) {
+				customSoundscape.folder = folder;
+				changed = true;
+			}
+		});
+
+		const myMusicFolderPath = moveFolder(this.settings.myMusicFolderPath);
+		if (myMusicFolderPath !== this.settings.myMusicFolderPath) {
+			this.settings.myMusicFolderPath = myMusicFolderPath;
+			changed = true;
+		}
+
+		if (changed) {
+			this.saveSettings();
+		}
 	}
 
 	/******************************************************************************************************************/
@@ -313,8 +439,7 @@ export default class SoundscapesPlugin extends Plugin {
 	 * Builds the metadata index for every music file in a folder.
 	 *
 	 * Files whose size and modified time haven't changed since they were last parsed come from the cache,
-	 * so only new or changed files are read. Those are read a few at a time rather than all at once,
-	 * because each one is loaded fully into memory to be parsed.
+	 * so only new or changed files are read, a few at a time.
 	 */
 	async indexVaultFolder(folderPath: string): Promise<LocalMusicFile[]> {
 		const files = getVaultMusicFiles(this.app, folderPath);
@@ -324,7 +449,7 @@ export default class SoundscapesPlugin extends Plugin {
 		const worker = async () => {
 			while (nextFile < files.length) {
 				const index = nextFile++;
-				songs[index] = await this.getTrackMetadata(files[index]);
+				songs[index] = await this.metadataCache.get(files[index]);
 			}
 		};
 
@@ -338,59 +463,6 @@ export default class SoundscapesPlugin extends Plugin {
 		return songs;
 	}
 
-	/**
-	 * Returns the metadata of one music file, from the cache when the file hasn't changed.
-	 * A file that can't be parsed still gets an entry so one bad file doesn't break the whole index.
-	 */
-	async getTrackMetadata(file: TFile): Promise<LocalMusicFile> {
-		const cached = this.metadataCache.get(file.path);
-		if (
-			cached &&
-			cached.mtime === file.stat.mtime &&
-			cached.size === file.stat.size
-		) {
-			return cached;
-		}
-
-		let song: LocalMusicFile = {
-			fileName: file.name,
-			fullPath: file.path,
-			title: file.basename,
-			artist: undefined,
-			album: undefined,
-			duration: undefined,
-			mtime: file.stat.mtime,
-			size: file.stat.size,
-		};
-
-		try {
-			const arrayBuffer = await this.app.vault.readBinary(file);
-			const mimeType =
-				getMusicFileMimeType(file.extension) ?? "audio/mpeg";
-			const metadata = await parseBuffer(
-				new Uint8Array(arrayBuffer),
-				mimeType,
-				{ skipCovers: true }
-			);
-
-			song = {
-				...song,
-				title: metadata.common.title || file.basename,
-				artist: metadata.common.artist,
-				album: metadata.common.album,
-				duration: metadata.format.duration,
-			};
-		} catch (error) {
-			console.warn(
-				`Soundscapes: Could not read metadata for ${file.path}`,
-				error
-			);
-		}
-
-		this.metadataCache.set(file.path, song);
-		return song;
-	}
-
 	async indexCustomSoundscape(folderPath: string) {
 		// Just a wrapper to use our generic indexVaultFolder
 		return this.indexVaultFolder(folderPath);
@@ -399,14 +471,18 @@ export default class SoundscapesPlugin extends Plugin {
 	/**
 	 * Given a file path in settings, get all the music files in that folder.
 	 * Convert those music files to a index of their music metadata.
-	 * Finally, reschedule the next reindex based on settings.
+	 *
+	 * @param notify show progress notices. Used when the user asked for the index; background refreshes are quiet.
 	 */
-	indexMusicLibrary(): Promise<void> {
+	indexMusicLibrary({ notify = true } = {}): Promise<void> {
+		this.musicIndexNotify = this.musicIndexNotify || notify;
+
 		// If an index is already running, wait for that one instead of reading the library twice
 		if (!this.musicIndexPromise) {
 			this.musicIndexPromise = this.runMusicLibraryIndex().finally(
 				() => {
 					this.musicIndexPromise = null;
+					this.musicIndexNotify = false;
 				}
 			);
 		}
@@ -416,50 +492,41 @@ export default class SoundscapesPlugin extends Plugin {
 	async runMusicLibraryIndex() {
 		const filePath = this.settings.myMusicFolderPath;
 
-		// Clear any timers if they exist
-		if (this.reindexTimer) {
-			clearTimeout(this.reindexTimer);
-		}
-
 		if (filePath.trim() === "") {
-			new Notice(
-				"Please set music file path in settings to use My Music feature of Soundscapes.",
-				0
-			);
+			if (this.musicIndexNotify) {
+				new Notice(
+					"Please set music file path in settings to use My Music feature of Soundscapes."
+				);
+			}
 			return;
 		}
 
-		new Notice("Soundscapes: Indexing local music files...");
+		if (this.musicIndexNotify) {
+			new Notice("Soundscapes: Indexing local music files...");
+		}
 
 		const songs = await this.indexVaultFolder(filePath);
 
-		// The user may have switched to a custom playlist while indexing.
-		// Don't overwrite that playlist, and stop re-indexing My Music in the background.
+		// The user may have switched to a custom playlist while indexing. Don't overwrite that playlist.
 		if (this.settings.soundscape !== SOUNDSCAPE_TYPE.MY_MUSIC) {
 			return;
 		}
 
 		this.replaceTrackIndex(songs);
 
-		new Notice(
-			`Soundscapes: Indexing complete. ${songs.length} songs were indexed.`
-		);
-
-		if (songs.length === 0) {
+		if (this.musicIndexNotify) {
 			new Notice(
-				`Warning: Soundscapes found no songs at the configured file path.`
+				`Soundscapes: Indexing complete. ${songs.length} songs were indexed.`
 			);
+
+			if (songs.length === 0) {
+				new Notice(
+					`Warning: Soundscapes found no songs at the configured file path.`
+				);
+			}
 		}
 
-		this.saveSettings();
-
-		// Reschedule index based on settings
-		if (this.settings.reindexFrequency !== "never") {
-			this.reindexTimer = setTimeout(
-				() => this.indexMusicLibrary(),
-				60000 * parseInt(this.settings.reindexFrequency)
-			);
-		}
+		this.debouncedSaveSettings();
 	}
 
 	/******************************************************************************************************************/
@@ -508,39 +575,39 @@ export default class SoundscapesPlugin extends Plugin {
 		// Create local media player and listen to events
 		this.localPlayer = new Audio();
 		this.localPlayer.volume = this.settings.volume / 100;
-		this.localPlayer.addEventListener("play", () => {
+		this.registerDomEvent(this.localPlayer, "play", () => {
 			this.onStateChange({ data: PLAYER_STATE.PLAYING });
 		});
-		this.localPlayer.addEventListener("pause", () => {
+		this.registerDomEvent(this.localPlayer, "pause", () => {
 			this.onStateChange({ data: PLAYER_STATE.PAUSED });
 		});
-		this.localPlayer.addEventListener("ended", () => {
+		this.registerDomEvent(this.localPlayer, "ended", () => {
 			this.onStateChange({ data: PLAYER_STATE.ENDED });
 		});
 
-		this.localPlayer.addEventListener("timeupdate", () => {
-			this.updateLocalPlayerState({
+		this.registerDomEvent(this.localPlayer, "timeupdate", () => {
+			const playbackTime: PlaybackTime = {
 				currentTime: this.localPlayer.currentTime,
-			});
+			};
+			this.playbackTimeObservable.setValue(playbackTime);
 		});
 
 		// The tag duration can be missing or wrong, so publish the real one once the file is loaded
-		this.localPlayer.addEventListener("durationchange", () => {
+		this.registerDomEvent(this.localPlayer, "durationchange", () => {
 			const duration = this.localPlayer.duration;
 			this.updateLocalPlayerState({
 				duration: Number.isFinite(duration) ? duration : undefined,
 			});
 		});
 
-		this.localPlayer.addEventListener("playing", () => {
+		this.registerDomEvent(this.localPlayer, "playing", () => {
 			this.consecutivePlaybackErrors = 0;
 		});
 
-		this.localPlayer.addEventListener("error", () =>
+		this.registerDomEvent(this.localPlayer, "error", () =>
 			this.onPlaybackError()
 		);
 
-		// Call onPlayerReady immediately
 		this.onPlayerReady();
 	}
 
@@ -628,7 +695,8 @@ export default class SoundscapesPlugin extends Plugin {
 		// Create a virtual event object
 		this.onVolumeChange({ target: { value: this.settings.volume } });
 
-		this.volumeSlider.addEventListener(
+		this.registerDomEvent(
+			this.volumeSlider,
 			"input",
 			this.onVolumeChange.bind(this)
 		);
@@ -928,7 +996,7 @@ export default class SoundscapesPlugin extends Plugin {
 		}
 
 		if (this.settings.soundscape === SOUNDSCAPE_TYPE.MY_MUSIC) {
-			await this.indexMusicLibrary();
+			await this.indexMusicLibrary({ notify: true });
 			this.ribbonButton.show();
 			// Pick a random starting track when shuffle is on, otherwise start at 0.
 			this.currentTrackIndex = this.settings.myMusicShuffle
@@ -936,11 +1004,6 @@ export default class SoundscapesPlugin extends Plugin {
 				: 0;
 		} else {
 			this.ribbonButton.hide();
-			// Periodic re-indexing only applies to My Music
-			if (this.reindexTimer) {
-				clearTimeout(this.reindexTimer);
-				this.reindexTimer = null;
-			}
 		}
 
 		this.onSoundscapeChange(autoplay);
@@ -956,11 +1019,12 @@ export default class SoundscapesPlugin extends Plugin {
 	/******************************************************************************************************************/
 
 	/**
-	 * Once the player is ready, create the controls and play some music! (or not if autoplay is disabled)
+	 * Once the player is ready, create the controls. The first track is loaded once the vault is ready
+	 * and the playlist has been indexed (see onload).
 	 */
 	onPlayerReady() {
 		this.createControls();
-		this.onSoundscapeChange(this.settings.autoplay);
+		this.onStateChange({ data: PLAYER_STATE.PAUSED });
 	}
 
 	/**
@@ -1118,6 +1182,9 @@ export default class SoundscapesPlugin extends Plugin {
 	async loadSettings() {
 		const data = (await this.loadData()) || {};
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+		// Replaced by vault events in this version
+		delete (this.settings as unknown as Record<string, unknown>)
+			.reindexFrequency;
 	}
 
 	/**
@@ -1126,11 +1193,17 @@ export default class SoundscapesPlugin extends Plugin {
 	async saveSettings() {
 		// Persist the current track index
 		this.settings.currentTrackIndex = this.currentTrackIndex;
-		this.settings.currentTrackPath =
-			this.settings.myMusicIndex[this.currentTrackIndex]?.fullPath;
+		// The playlist is empty while it is still being indexed at startup: keep the saved track then
+		if (this.settings.myMusicIndex.length > 0) {
+			this.settings.currentTrackPath =
+				this.settings.myMusicIndex[this.currentTrackIndex]?.fullPath;
+		}
 
 		this.settingsObservable.setValue(this.settings);
-		await this.saveData(this.settings);
+
+		// The playlist is rebuilt from the vault and the metadata cache, so it isn't written to data.json
+		const { myMusicIndex, ...persistedSettings } = this.settings;
+		await this.saveData(persistedSettings);
 	}
 
 	/**
