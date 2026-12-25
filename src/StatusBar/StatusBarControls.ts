@@ -22,6 +22,8 @@ export default class StatusBarControls extends Component {
 	private volumeLowIcon: HTMLDivElement;
 	private volumeHighIcon: HTMLDivElement;
 	private volumeSlider: HTMLInputElement;
+	/** "Title - Artist" of the current song, or "" */
+	private songTitle = "";
 
 	constructor(plugin: MinstrelPlugin, containerEl: HTMLElement) {
 		super();
@@ -105,7 +107,11 @@ export default class StatusBarControls extends Component {
 			)
 		);
 		this.register(
-			this.plugin.settingsStore.subscribe(() => this.showAmbience())
+			this.plugin.settingsStore.subscribe(() => {
+				// Playlists may have been renamed
+				this.showPlaylist();
+				this.showAmbience();
+			})
 		);
 
 		this.showStatus(this.plugin.player.status.get());
@@ -174,7 +180,9 @@ export default class StatusBarControls extends Component {
 				item
 					.setTitle(isPlaying ? "Pause ambience" : "Play ambience")
 					.setIcon(isPlaying ? "pause" : "play")
-					.onClick(() => this.plugin.setAmbiencePlaying(!isPlaying))
+					.onClick(() =>
+						isPlaying ? ambiencePlayer.pause() : ambiencePlayer.play()
+					)
 			);
 			menu.addItem((item) =>
 				item
@@ -253,17 +261,22 @@ export default class StatusBarControls extends Component {
 		this.pauseButton.toggle(isPlaying);
 
 		const artist = currentTrack?.artist ? ` - ${currentTrack.artist}` : "";
-		const title = currentTrack ? `${currentTrack.title}${artist}` : "";
-		this.nowPlaying.setText(title);
-		this.nowPlayingRoot.setAttr("aria-label", title);
+		this.songTitle = currentTrack ? `${currentTrack.title}${artist}` : "";
+		this.nowPlaying.setText(this.songTitle);
+		this.nowPlayingRoot.setAttr("aria-label", this.songTitle);
+		this.showPlaylist();
+	}
 
-		// The playlist button's tooltip shows the playlist and song, which matters most in compact mode
+	/**
+	 * The playlist button's tooltip shows the playlist and song, which matters most in compact mode.
+	 */
+	private showPlaylist() {
 		const playlistName = findPlaylist(this.plugin.settings)?.name;
 		this.playlistButton.setAttr(
 			"aria-label",
 			[
 				playlistName ? `Playlist: ${playlistName}` : "Change playlist",
-				title ? `Now playing: ${title}` : "",
+				this.songTitle ? `Now playing: ${this.songTitle}` : "",
 			]
 				.filter(Boolean)
 				.join("\n")

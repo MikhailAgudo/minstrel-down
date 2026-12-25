@@ -49,7 +49,7 @@ export default class PlaylistSuggestModal extends FuzzySuggestModal<Playlist> {
 		if (match.item.id && match.item.id === this.selectedId) {
 			el.createSpan({
 				cls: "minstrel-playlist-current",
-				text: " (playing)",
+				text: " (selected)",
 			});
 		}
 	}

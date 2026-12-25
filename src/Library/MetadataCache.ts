@@ -6,10 +6,10 @@ import {
 	TFile,
 	debounce,
 } from "obsidian";
-// The core build has no Node.js dependencies, so it also loads on mobile
-import { parseBuffer } from "music-metadata/lib/core";
+// Bundled without Node.js dependencies, so it also works on mobile
+import { parseBuffer } from "music-metadata";
 import { LocalMusicFile } from "src/Types/Interfaces";
-import { getMusicFileMimeType } from "src/Utils/musicFiles";
+import { getMusicFileMimeType, moveSong } from "src/Utils/musicFiles";
 
 /**
  * Metadata of every music file that has been parsed, keyed by vault path and kept in a cache file in the
@@ -100,10 +100,12 @@ export default class MetadataCache {
 	/**
 	 * Returns the metadata of one music file, from the cache when the file hasn't changed.
 	 * A file that can't be parsed still gets an entry so one bad file doesn't break the whole index.
+	 * @param reread read the file's tags again even when it hasn't changed
 	 */
-	async get(file: TFile): Promise<LocalMusicFile> {
+	async get(file: TFile, reread = false): Promise<LocalMusicFile> {
 		const cached = this.entries.get(file.path);
 		if (
+			!reread &&
 			cached &&
 			cached.mtime === file.stat.mtime &&
 			cached.size === file.stat.size
@@ -151,8 +153,8 @@ export default class MetadataCache {
 	private async parse(file: TFile) {
 		const adapter = this.app.vault.adapter;
 		if (Platform.isDesktopApp && adapter instanceof FileSystemAdapter) {
-			// Loaded only on desktop: the full build of music-metadata needs Node's fs module
-			const { parseFile } = await import("music-metadata");
+			// Loaded only on desktop: this build of music-metadata needs Node's fs module
+			const { parseFile } = await import("music-metadata/node");
 			return parseFile(adapter.getFullPath(file.path), {
 				skipCovers: true,
 			});
@@ -173,16 +175,9 @@ export default class MetadataCache {
 	rename(oldPath: string, newPath: string) {
 		const moved: [string, LocalMusicFile][] = [];
 		this.entries.forEach((song, path) => {
-			if (path === oldPath || path.startsWith(`${oldPath}/`)) {
-				const fullPath = newPath + path.slice(oldPath.length);
-				moved.push([
-					path,
-					{
-						...song,
-						fullPath,
-						fileName: fullPath.split("/").pop() ?? song.fileName,
-					},
-				]);
+			const movedSong = moveSong(song, oldPath, newPath);
+			if (movedSong !== song) {
+				moved.push([path, movedSong]);
 			}
 		});
 
@@ -200,9 +195,5 @@ export default class MetadataCache {
 		if (this.entries.delete(path)) {
 			this.requestSave();
 		}
-	}
-
-	clear() {
-		this.entries.clear();
 	}
 }

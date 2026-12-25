@@ -17,6 +17,20 @@ const outdir = prod
 	: // Development build. Point this at <your vault>/.obsidian/plugins/minstrel/ to test in a vault
 	"./obsidian-minstrel/";
 
+// music-metadata reads files through strtok3, which only exports its Node.js build under the "node" condition.
+// Setting that condition for the whole bundle would make the plugin need Node.js on mobile, so only the
+// files behind "music-metadata/node" (loaded on desktop only, see MetadataCache.ts) get that build.
+const nodeFileReader = {
+	name: "node-file-reader",
+	setup(build) {
+		build.onResolve({ filter: /^strtok3$/ }, ({ importer }) =>
+			/music-metadata[\\/]lib[\\/](parseFile\.js|write[\\/]core[\\/]source\.js)/.test(importer)
+				? { path: path.resolve("node_modules/strtok3/lib/index.js") }
+				: undefined
+		);
+	},
+};
+
 const context = await esbuild.context({
 	banner: {
 		js: banner,
@@ -38,14 +52,16 @@ const context = await esbuild.context({
 		"@lezer/highlight",
 		"@lezer/lr",
 		...builtins,
+		"node:*",
 	],
 	format: "cjs",
 	target: "es2018",
 	logLevel: "info",
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,
-	minifySyntax: true,
+	minify: prod,
 	plugins: [
+		nodeFileReader,
 		sassPlugin(),
 		copyStaticFiles({
 			src: "./manifest.json",

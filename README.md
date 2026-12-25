@@ -11,7 +11,7 @@ Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-s
 - **Note buttons and links.** A `minstrel` code block in a note becomes a button that starts a playlist, an ambience, or both. `obsidian://minstrel` links do the same from anywhere, such as a Stream Deck or a launcher.
 - **Fades.** The music and ambience fade out and in when you skip, switch playlists, pause or play. The length is a setting; 0 turns it off.
 - **Media keys.** Keyboard media keys, headset buttons and the system's media overlay control the music and show what's playing.
-- **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs, and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
+- **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs (or half the playlist, for playlists under 20 songs), and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
 - **Status bar player.** Play, pause, skip, pick a playlist or ambience, see what's playing, change the volume and mute from the status bar. A compact mode shows only the buttons.
 - **Song list.** Every song of the playing playlist, with search and a seek bar. Open it from the music ribbon icon or the "Open song list" command.
 - **Stays in sync.** Playlists update by themselves when you add, remove, rename or move music files and folders in the vault.
@@ -33,7 +33,7 @@ In **Settings → Minstrel**:
 
 - **Add playlist** creates a playlist. Start typing a folder name and pick it from the suggestions; **Add another folder** combines several folders into one playlist. **Include subfolders** and **Volume** (relative to the music or ambience volume, to even out loud playlists) are per playlist. The editor tells you how many music files the folders have. Each playlist has **Play**, **Edit** and **Remove** buttons.
 - **Ambience** picks the playlist that plays under the music, and its volume.
-- **Shuffle**, **Autoplay** (start playing when Obsidian opens, including the ambience if it was playing) and **Fade** are under Playback, with **Re-index playlist** for when a playlist ever looks out of date.
+- **Shuffle**, **Autoplay** (start playing when Obsidian opens, including the ambience if it was playing) and **Fade** are under Playback, with **Re-index playlist** for when a playlist ever looks out of date (it reads every song's tags again).
 - **Compact** and **Scroll song title** change how the status bar looks.
 
 Switch playlists by clicking the playlist icon in the status bar, or with the "Switch playlist" command. The wind icon next to it does the same for the ambience. Click the volume icon to mute and unmute everything.
@@ -50,7 +50,7 @@ label: Enter the tavern
 ```
 ````
 
-In reading view and live preview it becomes a button that plays the Tavern playlist with the Market playlist as ambience. The button is highlighted while that combination is playing. Every line is optional, but a button needs a playlist or an ambience:
+In reading view and live preview it becomes a button that plays the Tavern playlist with the Market playlist as ambience. The button is highlighted while that combination is selected. Every line is optional, but a button needs a playlist or an ambience:
 
 - `playlist:` the name of the playlist to play (not case sensitive).
 - `ambience:` the name of the playlist to play as ambience, or `off` to stop the ambience.

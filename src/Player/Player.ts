@@ -9,6 +9,7 @@ import {
 	PlayerStatus,
 } from "src/Types/Interfaces";
 import Store from "src/Utils/Store";
+import { movePath } from "src/Utils/paths";
 
 /**
  * How many tracks in a row may fail to play before the player stops instead of skipping again.
@@ -24,7 +25,7 @@ export interface PlayerOptions {
 	getVolume: () => number;
 	/** In milliseconds. 0 turns fading off. */
 	getFadeDuration: () => number;
-	/** Called whenever a different track is loaded */
+	/** Called whenever a different track is loaded, or the loaded one is renamed */
 	onTrackChanged?: () => void;
 	/** Loop a playlist of one track without a gap, for ambience loops */
 	loopSingleTrack?: boolean;
@@ -42,14 +43,12 @@ interface LoadOptions {
 	fadeIn?: boolean;
 }
 
-/** A track being loaded, possibly waiting for the previous one to fade out */
-interface PendingLoad {
-	id: number;
-	autoplay: boolean;
-}
-
 /**
  * Plays a playlist's tracks through one audio element. The plugin has two: the music and the ambience.
+ *
+ * What the user asked for (`track` and `wantsToPlay`) is kept apart from what the audio element is doing,
+ * because the element lags behind during fades: it still plays the previous track while that one fades out.
+ * The status shown to the user always follows what they asked for.
  */
 export default class Player extends Component {
 	/** What's playing and whether it's playing */
@@ -68,12 +67,14 @@ export default class Player extends Component {
 	private audio: HTMLAudioElement;
 	private fader: VolumeFader;
 	private queue = new PlayQueue();
-	private currentPath: string | undefined;
+	/** The selected track. The audio element still holds the previous one while `fadingOut`. */
+	private track: LocalMusicFile | undefined;
+	private wantsToPlay = false;
+	/** Whether the previous track is fading out before `track` is loaded into the audio element */
+	private fadingOut = false;
+	/** Identifies the latest loadTrack() call, so that one interrupted during a fade gives up */
+	private loadId = 0;
 	private consecutiveErrors = 0;
-	private loadCount = 0;
-	private pendingLoad: PendingLoad | null = null;
-	/** Whether the audio is fading out to pause */
-	private pausing = false;
 	/** Set once the plugin unloads: nothing may start playing after that */
 	private unloaded = false;
 
@@ -87,69 +88,51 @@ export default class Player extends Component {
 	onload() {
 		this.audio.volume = this.targetVolume;
 
-		this.registerDomEvent(this.audio, "play", () =>
-			this.publishStatus(PLAYER_STATE.PLAYING)
-		);
-		this.registerDomEvent(this.audio, "pause", () =>
-			this.publishStatus(PLAYER_STATE.PAUSED)
-		);
-		this.registerDomEvent(this.audio, "ended", () =>
-			this.loadTrack(this.nextTrackPath(), { autoplay: true, fadeIn: false })
-		);
+		this.registerDomEvent(this.audio, "pause", () => this.onAudioPaused());
+		this.registerDomEvent(this.audio, "ended", () => this.onEnded());
 		this.registerDomEvent(this.audio, "playing", () => {
 			this.consecutiveErrors = 0;
 		});
 		this.registerDomEvent(this.audio, "error", () => this.onError());
 		this.registerDomEvent(this.audio, "timeupdate", () =>
-			this.playbackTime.set({ currentTime: this.audio.currentTime })
+			this.publishTime()
 		);
 		// The tag duration can be missing or wrong, so publish the real one once the file is loaded
-		this.registerDomEvent(this.audio, "durationchange", () => {
-			this.status.set({ ...this.status.get(), duration: this.duration });
-		});
-		// A single-track ambience loops; once more tracks are added, it should move on to them instead
+		this.registerDomEvent(this.audio, "durationchange", () =>
+			this.publishStatus()
+		);
 		this.register(
-			this.options.library.tracks.subscribe(() => this.updateLoop())
+			this.options.library.tracks.subscribe(() => this.onTracksChanged())
 		);
 	}
 
 	onunload() {
 		this.unloaded = true;
 		// A track waiting for the previous one to fade out must not start once the fade is cancelled
-		this.pendingLoad = null;
-		this.loadCount++;
+		this.loadId++;
 		this.fader.cancel();
 		// Release the audio buffers so nothing lingers after the plugin is disabled or reloaded
 		this.releaseAudioSource();
 	}
 
 	get currentTrackPath(): string | undefined {
-		return this.currentPath;
-	}
-
-	get currentTrack(): LocalMusicFile | undefined {
-		return this.options.library.tracks
-			.get()
-			.find((track) => track.fullPath === this.currentPath);
+		return this.track?.fullPath;
 	}
 
 	get isPlaying(): boolean {
 		return this.status.get().playerState === PLAYER_STATE.PLAYING;
 	}
 
-	/** Whether a track is loaded, playing or not */
-	get hasTrack(): boolean {
-		return this.currentTrack !== undefined;
-	}
-
-	/** The real duration of the loaded track, when known */
+	/** The real duration of the current track, once it's loaded */
 	get duration(): number | undefined {
 		const duration = this.audio.duration;
-		return Number.isFinite(duration) ? duration : undefined;
+		return !this.fadingOut && Number.isFinite(duration)
+			? duration
+			: undefined;
 	}
 
 	get currentTime(): number {
-		return this.audio.currentTime;
+		return this.fadingOut ? 0 : this.audio.currentTime;
 	}
 
 	private get trackPaths(): string[] {
@@ -168,10 +151,6 @@ export default class Player extends Component {
 		return Math.max(this.options.getFadeDuration(), 0);
 	}
 
-	private get noticeSuffix(): string {
-		return this.options.noticeSuffix ?? "";
-	}
-
 	/**
 	 * Start the playlist from its first track, or a random one when shuffling.
 	 */
@@ -182,30 +161,34 @@ export default class Player extends Component {
 	}
 
 	/**
-	 * Load the track that was playing in the last session, if it's still in the playlist.
+	 * Once the playlist is indexed at startup, load the track that was playing in the last session if it's
+	 * still in the playlist, or start the playlist otherwise.
+	 *
+	 * Indexing can take a while, so the user (or the link that opened Obsidian) may have been faster: a track
+	 * that's already picked is left alone, and pressing play in the meantime counts as autoplay.
 	 */
 	restore(trackPath: string | undefined, autoplay: boolean) {
+		if (this.track) {
+			return;
+		}
+		const shouldPlay = autoplay || this.wantsToPlay;
 		if (trackPath && this.trackPaths.includes(trackPath)) {
 			this.queue.reset();
 			this.queue.recordPlayed(trackPath);
-			this.loadTrack(trackPath, { autoplay });
+			this.loadTrack(trackPath, { autoplay: shouldPlay });
 		} else {
-			this.startPlaylist(autoplay);
+			this.startPlaylist(shouldPlay);
 		}
 	}
 
 	play() {
-		if (this.pendingLoad) {
-			// A track is loading after the previous one fades out: play it once it's loaded
-			this.pendingLoad.autoplay = true;
-			this.publishStatus(PLAYER_STATE.PLAYING);
-			return;
-		}
-
-		if (!this.audio.getAttribute("src")) {
-			// Nothing loaded yet, for example after switching folders
-			if (this.currentTrack) {
-				this.loadTrack(this.currentPath, { autoplay: true });
+		if (this.fadingOut) {
+			// loadTrack() plays the new track once the previous one has faded out
+			this.setWantsToPlay(true);
+		} else if (!this.audio.getAttribute("src")) {
+			// Nothing loaded yet, for example after stopping because of files that can't be played
+			if (this.track) {
+				this.loadTrack(this.track.fullPath, { autoplay: true });
 			} else {
 				this.startPlaylist(true);
 			}
@@ -213,38 +196,31 @@ export default class Player extends Component {
 			// The loaded track failed to load while paused
 			this.skipUnplayableTrack();
 		} else if (this.audio.paused) {
+			this.setWantsToPlay(true);
 			this.startAudio(true);
-		} else if (this.pausing) {
+		} else if (!this.wantsToPlay) {
 			// Pressed play again while fading out to pause: fade back in
-			this.pausing = false;
-			this.publishStatus(PLAYER_STATE.PLAYING);
+			this.setWantsToPlay(true);
 			this.fader.fadeTo(() => this.targetVolume, this.fadeDuration);
 		}
 	}
 
 	async pause() {
-		if (this.pendingLoad) {
-			// Load the next track, but don't play it
-			this.pendingLoad.autoplay = false;
-			this.publishStatus(PLAYER_STATE.PAUSED);
+		if (!this.wantsToPlay) {
 			return;
 		}
-		if (this.audio.paused || this.pausing) {
+		// Show it as paused right away, so the play button can bring it back during the fade
+		this.setWantsToPlay(false);
+		if (this.fadingOut || this.audio.paused) {
+			// loadTrack() still loads the new track, but doesn't play it
 			return;
 		}
 
-		if (this.fadeDuration > 0) {
-			this.pausing = true;
-			// Show it as paused right away, so the play button can bring it back during the fade
-			this.publishStatus(PLAYER_STATE.PAUSED);
-			const faded = await this.fader.fadeTo(() => 0, this.fadeDuration);
-			if (!faded || !this.pausing) {
-				// Play was pressed, or another track was loaded, during the fade
-				return;
-			}
-			this.pausing = false;
+		const faded = await this.fader.fadeTo(() => 0, this.fadeDuration);
+		if (!faded || this.wantsToPlay) {
+			// Play was pressed, or another track was loaded, during the fade
+			return;
 		}
-
 		this.audio.pause();
 		this.audio.volume = this.targetVolume;
 	}
@@ -258,24 +234,10 @@ export default class Player extends Component {
 	}
 
 	/**
-	 * Stop playing and unload the track, for example when the ambience is turned off.
+	 * Fade out and unload the track, for example when the ambience is turned off.
 	 */
-	async stop() {
-		this.pendingLoad = null;
-		this.loadCount++;
-		if (!this.audio.paused && this.fadeDuration > 0) {
-			const id = this.loadCount;
-			await this.fader.fadeTo(() => 0, this.fadeDuration);
-			if (id !== this.loadCount) {
-				// Something else started playing during the fade
-				return;
-			}
-		}
-		this.fader.cancel();
-		this.pausing = false;
-		this.releaseAudioSource();
-		this.audio.volume = this.targetVolume;
-		this.publishStatus(PLAYER_STATE.PAUSED);
+	stop(): Promise<void> {
+		return this.loadTrack(undefined, { autoplay: false });
 	}
 
 	next() {
@@ -285,7 +247,7 @@ export default class Player extends Component {
 	previous() {
 		const previous = this.queue.previous(
 			this.trackPaths,
-			this.currentPath,
+			this.currentTrackPath,
 			this.shuffle
 		);
 		if (previous === undefined) {
@@ -312,8 +274,25 @@ export default class Player extends Component {
 	 */
 	resetShuffle() {
 		this.queue.reset();
-		if (this.currentPath) {
-			this.queue.recordPlayed(this.currentPath);
+		if (this.track) {
+			this.queue.recordPlayed(this.track.fullPath);
+		}
+	}
+
+	/**
+	 * A file or folder was renamed or moved: keep the current track and the history pointing at their files.
+	 * Call it before the library's tracks are renamed, so the current track is found among them.
+	 */
+	renamePath(oldPath: string, newPath: string) {
+		this.queue.renamePath(oldPath, newPath);
+		if (!this.track) {
+			return;
+		}
+		const fullPath = movePath(this.track.fullPath, oldPath, newPath);
+		if (fullPath !== this.track.fullPath) {
+			this.track = { ...this.track, fullPath };
+			this.publishStatus();
+			this.options.onTrackChanged?.();
 		}
 	}
 
@@ -322,8 +301,8 @@ export default class Player extends Component {
 	 * Uses the duration reported by the audio element, falling back to the duration from the file's tags.
 	 */
 	seekToFraction(fraction: number) {
-		const duration = this.duration ?? this.currentTrack?.duration;
-		if (!duration) {
+		const duration = this.duration ?? this.track?.duration;
+		if (!duration || this.fadingOut) {
 			return;
 		}
 		this.audio.currentTime = Math.min(Math.max(fraction, 0), 1) * duration;
@@ -339,7 +318,17 @@ export default class Player extends Component {
 	}
 
 	private nextTrackPath(): string | undefined {
-		return this.queue.next(this.trackPaths, this.currentPath, this.shuffle);
+		return this.queue.next(
+			this.trackPaths,
+			this.currentTrackPath,
+			this.shuffle
+		);
+	}
+
+	private findTrack(trackPath: string | undefined) {
+		return this.options.library.tracks
+			.get()
+			.find((track) => track.fullPath === trackPath);
 	}
 
 	/**
@@ -353,67 +342,55 @@ export default class Player extends Component {
 		if (this.unloaded) {
 			return;
 		}
-		const load: PendingLoad = { id: ++this.loadCount, autoplay };
-		const wasAudible =
-			Boolean(this.audio.getAttribute("src")) &&
-			!this.audio.paused &&
-			!this.pausing;
-		this.pausing = false;
+		const id = ++this.loadId;
+		const wasAudible = !this.audio.paused && !this.audio.error;
+		this.fadingOut = wasAudible && this.fadeDuration > 0;
 
 		// Show the new track right away, even while the old one fades out
-		this.currentPath = trackPath;
-		this.publishStatus(
-			autoplay ? PLAYER_STATE.PLAYING : PLAYER_STATE.PAUSED
-		);
+		this.track = this.findTrack(trackPath);
+		this.setWantsToPlay(autoplay);
+		this.publishTime();
 		this.options.onTrackChanged?.();
 
-		if (wasAudible && this.fadeDuration > 0) {
-			this.pendingLoad = load;
+		if (this.fadingOut) {
 			await this.fader.fadeTo(() => 0, this.fadeDuration);
-			if (load.id !== this.loadCount) {
+			if (id !== this.loadId) {
 				// Another track was picked during the fade: that load takes over
 				return;
 			}
-			this.pendingLoad = null;
+			this.fadingOut = false;
 		}
 		this.fader.cancel();
 
 		// Release the previous track's media resources before loading the next one
 		this.releaseAudioSource();
+		this.updateLoop();
 
-		const track = this.currentTrack;
-		if (track) {
+		if (this.track) {
 			const file = this.options.app.vault.getAbstractFileByPath(
-				track.fullPath
+				this.track.fullPath
 			);
 			if (file instanceof TFile) {
 				this.audio.src = this.options.app.vault.getResourcePath(file);
-			} else if (load.autoplay) {
+			} else if (this.wantsToPlay) {
 				// The file was moved or deleted since the playlist was indexed
 				this.skipUnplayableTrack();
 				return;
 			}
 		}
-		this.updateLoop();
 
-		this.publishStatus(PLAYER_STATE.PAUSED);
-		if (track && load.autoplay) {
+		// Read again rather than using `autoplay`: play or pause may have been pressed during the fade
+		if (this.track && this.wantsToPlay) {
 			this.startAudio(fadeIn || wasAudible);
 		} else {
 			this.audio.volume = this.targetVolume;
 		}
 	}
 
-	private updateLoop() {
-		this.audio.loop =
-			Boolean(this.options.loopSingleTrack) && this.trackPaths.length === 1;
-	}
-
 	/**
 	 * Start the loaded audio, fading it in if asked and fading is on.
 	 */
 	private startAudio(fadeIn: boolean) {
-		this.pausing = false;
 		if (fadeIn && this.fadeDuration > 0) {
 			this.audio.volume = 0;
 			this.playAudio();
@@ -425,31 +402,83 @@ export default class Player extends Component {
 		}
 	}
 
-	private publishStatus(playerState: PLAYER_STATE) {
-		const { duration } = this.status.get();
-		const currentTrack = this.currentTrack;
+	private updateLoop() {
+		this.audio.loop =
+			Boolean(this.options.loopSingleTrack) &&
+			this.options.library.tracks.get().length === 1;
+	}
+
+	private setWantsToPlay(wantsToPlay: boolean) {
+		this.wantsToPlay = wantsToPlay;
+		this.publishStatus();
+	}
+
+	private publishStatus() {
 		this.status.set({
-			currentTrack,
-			playerState,
-			// Keep the reported duration only while the same track is loaded
-			duration:
-				currentTrack === this.status.get().currentTrack
-					? duration
-					: undefined,
+			currentTrack: this.track,
+			playerState:
+				this.track && this.wantsToPlay
+					? PLAYER_STATE.PLAYING
+					: PLAYER_STATE.PAUSED,
+			duration: this.duration,
 		});
+	}
+
+	private publishTime() {
+		this.playbackTime.set({ currentTime: this.currentTime });
+	}
+
+	/**
+	 * The playlist was re-indexed. The current track keeps playing, even if it's no longer in the playlist.
+	 */
+	private onTracksChanged() {
+		// A single-track ambience loops; once more tracks are added, it should move on to them instead
+		this.updateLoop();
+
+		// The track's tags may have been edited, or read for the first time
+		const track = this.findTrack(this.currentTrackPath);
+		if (track && track !== this.track) {
+			this.track = track;
+			this.publishStatus();
+		}
+	}
+
+	/**
+	 * The audio paused. Usually the player did that itself, but the system can too, for example on mobile when
+	 * another app starts playing.
+	 */
+	private onAudioPaused() {
+		// The event arrives late, so check that it still holds. A track that ends pauses too: see onEnded().
+		if (this.audio.paused && !this.audio.ended && this.wantsToPlay) {
+			this.setWantsToPlay(false);
+		}
+	}
+
+	private onEnded() {
+		// While fading out, it's the previous track that ended: the new one is about to load
+		if (!this.fadingOut) {
+			// When the track ended while fading out to pause, the next one is loaded but doesn't play
+			this.loadTrack(this.nextTrackPath(), {
+				autoplay: this.wantsToPlay,
+				fadeIn: false,
+			});
+		}
 	}
 
 	/**
 	 * The audio element failed to load or decode the current track (for example a corrupt or unsupported file).
 	 */
 	private onError() {
-		// Errors from releasing the source (no src attribute) aren't real failures.
-		// If the track was only loaded and not playing (for example at startup without autoplay),
-		// leave it: play() skips it once the user presses play.
-		if (!this.audio.getAttribute("src") || this.audio.paused) {
-			return;
+		// Errors from releasing the source (no src attribute) aren't real failures, and neither are those of the
+		// previous track while it fades out. If the track was only loaded and not playing (for example at
+		// startup without autoplay), leave it: play() skips it once the user presses play.
+		if (
+			this.audio.getAttribute("src") &&
+			!this.fadingOut &&
+			this.wantsToPlay
+		) {
+			this.skipUnplayableTrack();
 		}
-		this.skipUnplayableTrack();
 	}
 
 	/**
@@ -457,9 +486,10 @@ export default class Player extends Component {
 	 * unless several tracks in a row have failed, which would otherwise loop forever.
 	 */
 	private skipUnplayableTrack() {
-		const track = this.currentTrack;
+		const suffix = this.options.noticeSuffix ?? "";
+		const title = this.track?.title ?? this.track?.fileName;
 		console.warn(
-			`Minstrel: Could not play ${track?.fullPath}`,
+			`Minstrel: Could not play ${this.currentTrackPath}`,
 			this.audio.error
 		);
 
@@ -472,15 +502,17 @@ export default class Player extends Component {
 		if (this.consecutiveErrors >= maxErrors) {
 			this.consecutiveErrors = 0;
 			new Notice(
-				`Minstrel: Stopped playback${this.noticeSuffix} because several tracks in a row could not be played.`
+				maxErrors > 1
+					? `Minstrel: Stopped playback${suffix} because several tracks in a row could not be played.`
+					: `Minstrel: Stopped playback${suffix} because "${title}" could not be played.`
 			);
 			this.releaseAudioSource();
-			this.publishStatus(PLAYER_STATE.PAUSED);
+			this.setWantsToPlay(false);
 			return;
 		}
 
 		new Notice(
-			`Minstrel: Skipped "${track?.title ?? track?.fileName}" because it could not be played${this.noticeSuffix}.`
+			`Minstrel: Skipped "${title}" because it could not be played${suffix}.`
 		);
 		this.next();
 	}
@@ -496,16 +528,19 @@ export default class Player extends Component {
 	}
 
 	/**
-	 * play() returns a promise that rejects when playback is interrupted (for example by skipping tracks quickly).
-	 * Those rejections are expected, so don't let them pile up as unhandled errors.
+	 * play() returns a promise that rejects when playback is interrupted (for example by skipping tracks quickly)
+	 * or when the file can't be played, which onError() handles. Those rejections are expected, so don't let
+	 * them pile up as unhandled errors.
 	 */
 	private playAudio() {
-		if (this.unloaded) {
-			return;
-		}
 		this.audio.play().catch((error: DOMException) => {
-			if (error?.name !== "AbortError") {
-				console.warn("Minstrel: Could not play track", error);
+			if (error?.name === "AbortError") {
+				return;
+			}
+			console.warn("Minstrel: Could not play track", error);
+			if (error?.name === "NotAllowedError" && this.audio.paused) {
+				// Mobile only allows playback after a tap, so autoplay can be refused
+				this.setWantsToPlay(false);
 			}
 		});
 	}

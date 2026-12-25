@@ -66,6 +66,27 @@ describe("MetadataCache", () => {
 		expect((await cache.get(changed)).title).toBe("a");
 	});
 
+	it("reads the tags again when asked, even if the file didn't change", async () => {
+		const { app } = makeApp(["Music/a.mp3"]);
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const cache = new MetadataCache(app as any, CACHE_PATH);
+		cache.seed([song("Music/a.mp3", "Tagged title")]);
+		expect((await cache.get(file("Music/a.mp3"), true)).title).toBe("a");
+	});
+
+	it("follows a renamed file's name when its tags have no title", async () => {
+		const { app } = makeApp(["Music/a.mp3"]);
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const cache = new MetadataCache(app as any, CACHE_PATH);
+		cache.seed([song("Music/a.mp3", "a"), song("Music/b.mp3", "Tagged")]);
+		cache.rename("Music/a.mp3", "Music/Tavern theme.mp3");
+		cache.rename("Music/b.mp3", "Music/Inn.mp3");
+
+		const renamed = await cache.get(file("Music/Tavern theme.mp3"));
+		expect(renamed.title).toBe("Tavern theme");
+		expect((await cache.get(file("Music/Inn.mp3"))).title).toBe("Tagged");
+	});
+
 	it("follows renamed folders and saves only existing files", async () => {
 		const { app, files, paths } = makeApp(["Music/Sub/a.mp3"]);
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any

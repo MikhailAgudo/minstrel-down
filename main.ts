@@ -3,7 +3,6 @@ import {
 	Notice,
 	Plugin,
 	TAbstractFile,
-	TFolder,
 	WorkspaceLeaf,
 	debounce,
 } from "obsidian";
@@ -69,8 +68,9 @@ export default class MinstrelPlugin extends Plugin {
 	private playlistCommands = new PlaylistCommands(this);
 
 	async onload() {
-		const { settings, legacyIndex, legacyTrackIndex, changed } =
-			migrateSettings(await this.loadData());
+		const { settings, legacyIndex, changed } = migrateSettings(
+			await this.loadData()
+		);
 		this.settings = settings;
 		this.settingsStore = new Store({ ...settings });
 		this.saveSettingsSoon = debounce(() => this.saveSettings(), 500, true);
@@ -91,7 +91,7 @@ export default class MinstrelPlugin extends Plugin {
 		// Wait for the vault to finish loading before reading it
 		this.app.workspace.onLayoutReady(async () => {
 			this.registerVaultEvents();
-			await this.restorePlayback(legacyTrackIndex);
+			await this.restorePlayback();
 		});
 	}
 
@@ -159,6 +159,16 @@ export default class MinstrelPlugin extends Plugin {
 				noticeSuffix: " (ambience)",
 			})
 		);
+		// Remember whether it's playing, whatever started or stopped it, to resume it with autoplay
+		this.register(
+			this.ambiencePlayer.status.subscribe(() => {
+				const { isPlaying } = this.ambiencePlayer;
+				if (this.settings.ambiencePlaying !== isPlaying) {
+					this.settings.ambiencePlaying = isPlaying;
+					this.saveSettingsSoon();
+				}
+			})
+		);
 	}
 
 	/**
@@ -189,25 +199,16 @@ export default class MinstrelPlugin extends Plugin {
 
 	/**
 	 * Index both playlists, then load the track that was playing last time, and play if autoplay is on.
-	 * @param legacyTrackIndex the saved track's position, from versions that didn't save its path
 	 */
-	private async restorePlayback(legacyTrackIndex: number | undefined) {
+	private async restorePlayback() {
 		await Promise.all([
 			this.library.refresh("background"),
 			this.ambienceLibrary.refresh("background"),
 		]);
 
-		const savedTrackPath =
-			this.settings.currentTrackPath ??
-			(legacyTrackIndex !== undefined
-				? this.library.tracks.get()[legacyTrackIndex]?.fullPath
-				: undefined);
-		this.player.restore(savedTrackPath, this.settings.autoplay);
-		if (this.settings.ambiencePlaylist) {
-			this.ambiencePlayer.startPlaylist(
-				this.settings.autoplay && this.settings.ambiencePlaying
-			);
-		}
+		const { currentTrackPath, autoplay, ambiencePlaying } = this.settings;
+		this.player.restore(currentTrackPath, autoplay);
+		this.ambiencePlayer.restore(undefined, autoplay && ambiencePlaying);
 	}
 
 	onunload() {
@@ -238,10 +239,7 @@ export default class MinstrelPlugin extends Plugin {
 		);
 		this.registerEvent(
 			vault.on("rename", (file, oldPath) => {
-				this.metadataCache.rename(oldPath, file.path);
-				if (file instanceof TFolder) {
-					this.onFolderRenamed(oldPath, file.path);
-				}
+				this.onPathRenamed(oldPath, file.path);
 				notify(file, file.path, oldPath);
 			})
 		);
@@ -268,12 +266,12 @@ export default class MinstrelPlugin extends Plugin {
 	 * Play a playlist picked from the status bar menu or the "Switch playlist" command.
 	 * Picking the playlist that's already selected resumes it instead of starting over.
 	 */
-	selectPlaylist(playlistId: string) {
+	async selectPlaylist(playlistId: string) {
 		if (playlistId === this.settings.playlist) {
 			this.player.play();
 			return;
 		}
-		this.changePlaylist(playlistId);
+		await this.changePlaylist(playlistId);
 	}
 
 	/**
@@ -283,7 +281,6 @@ export default class MinstrelPlugin extends Plugin {
 	 */
 	async changeAmbience(playlistId: string, autoplay = true) {
 		this.settings.ambiencePlaylist = playlistId;
-		this.settings.ambiencePlaying = Boolean(playlistId) && autoplay;
 		this.saveSettings();
 
 		if (!playlistId) {
@@ -308,7 +305,7 @@ export default class MinstrelPlugin extends Plugin {
 	 */
 	selectAmbience(playlistId: string) {
 		if (playlistId && playlistId === this.settings.ambiencePlaylist) {
-			this.setAmbiencePlaying(true);
+			this.ambiencePlayer.play();
 			return;
 		}
 		this.changeAmbience(playlistId);
@@ -322,17 +319,7 @@ export default class MinstrelPlugin extends Plugin {
 			new PlaylistSuggestModal(this, "ambience").open();
 			return;
 		}
-		this.setAmbiencePlaying(!this.ambiencePlayer.isPlaying);
-	}
-
-	setAmbiencePlaying(playing: boolean) {
-		if (playing) {
-			this.ambiencePlayer.play();
-		} else {
-			this.ambiencePlayer.pause();
-		}
-		this.settings.ambiencePlaying = playing;
-		this.saveSettingsSoon();
+		this.ambiencePlayer.togglePlay();
 	}
 
 	/**
@@ -409,16 +396,22 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * A vault folder was renamed or moved: keep playlists that used it pointing at it.
+	 * A file or folder was renamed or moved: keep everything that used it pointing at it, so the current song
+	 * keeps its place in the playlist.
 	 */
-	onFolderRenamed(oldPath: string, newPath: string) {
+	private onPathRenamed(oldPath: string, newPath: string) {
+		this.metadataCache.rename(oldPath, newPath);
 		if (renameFolderInPlaylists(this.settings, oldPath, newPath)) {
 			this.saveSettings();
 		}
+		this.player.renamePath(oldPath, newPath);
+		this.library.renamePath(oldPath, newPath);
+		this.ambiencePlayer.renamePath(oldPath, newPath);
+		this.ambienceLibrary.renamePath(oldPath, newPath);
 	}
 
 	/**
-	 * Called by the player whenever a different track is loaded.
+	 * Called by the player whenever a different track is loaded, or the loaded one is renamed.
 	 */
 	onTrackChanged() {
 		// The playlist is empty while it's still being indexed at startup: keep the saved track then

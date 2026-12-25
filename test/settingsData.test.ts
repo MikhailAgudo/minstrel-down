@@ -26,16 +26,16 @@ describe("migrateSettings", () => {
 			myMusicIndex: [song],
 			myMusicFolderPath: "Music",
 			reindexFrequency: "5",
-			currentTrackIndex: 3,
+			currentTrackIndex: 0,
 			volume: 60,
 		});
 
 		expect(result.changed).toBe(true);
 		expect(result.legacyIndex).toEqual([song]);
-		expect(result.legacyTrackIndex).toBe(3);
 		expect(result.settings).toEqual({
 			...DEFAULT_SETTINGS,
 			settingsVersion: SETTINGS_VERSION,
+			currentTrackPath: "Music/a.mp3",
 			playlist: "tavern",
 			playlists: [
 				createPlaylist("tavern", "Tavern", ["Music/Tavern"]),
@@ -97,7 +97,6 @@ describe("migrateSettings", () => {
 			currentTrackIndex: 3,
 			currentTrackPath: "Music/a.mp3",
 		});
-		expect(result.legacyTrackIndex).toBeUndefined();
 		expect(result.settings.currentTrackPath).toBe("Music/a.mp3");
 	});
 
