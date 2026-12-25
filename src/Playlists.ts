@@ -1,5 +1,5 @@
 import { Playlist } from "src/Types/Interfaces";
-import { moveFolderPath } from "src/Utils/paths";
+import { movePath } from "src/Utils/paths";
 
 /**
  * Helpers for finding playlists and their folders. Every playlist is a name and one or more vault folders.
@@ -150,7 +150,7 @@ export function renameFolderInPlaylists(
 
 	settings.playlists.forEach((playlist) => {
 		playlist.folders = playlist.folders.map((folder) => {
-			const moved = moveFolderPath(folder, oldPath, newPath);
+			const moved = movePath(folder, oldPath, newPath);
 			if (moved !== folder) {
 				changed = true;
 			}

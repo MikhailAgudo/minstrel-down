@@ -1,8 +1,21 @@
-import { App, Component, Debouncer, Notice, TAbstractFile, TFile, TFolder, debounce } from "obsidian";
+import {
+	App,
+	Component,
+	Debouncer,
+	Notice,
+	TAbstractFile,
+	TFile,
+	TFolder,
+	debounce,
+} from "obsidian";
 import type MetadataCache from "src/Library/MetadataCache";
 import { PlaylistSettings, findPlaylist, getPlaylistFolders } from "src/Playlists";
 import { LocalMusicFile, PlaylistRole } from "src/Types/Interfaces";
-import { getMusicFilesInFolders, isMusicFile } from "src/Utils/musicFiles";
+import {
+	getMusicFilesInFolders,
+	isMusicPath,
+	moveSong,
+} from "src/Utils/musicFiles";
 import { isPathInFolder } from "src/Utils/paths";
 import Store from "src/Utils/Store";
 
@@ -21,7 +34,7 @@ const REFRESH_DELAY = 2000;
  * Why a refresh runs, which decides what the user is told:
  * - background: nothing (vault changes, startup)
  * - switch: only a problem, such as an empty folder (the user picked a playlist)
- * - manual: progress and the result (the user asked to re-index)
+ * - manual: progress and the result (the user asked to re-index, which also reads every song's tags again)
  */
 export type RefreshReason = "background" | "switch" | "manual";
 
@@ -58,8 +71,9 @@ export default class Library extends Component {
 	private refreshSoon: Debouncer<[], Promise<void>>;
 	private running: { playlistId: string; promise: Promise<void> } | null =
 		null;
+	/** The run that follows the one in progress */
 	private queued: Promise<void> | null = null;
-	private reason: RefreshReason = "background";
+	private queuedReason: RefreshReason = "background";
 
 	constructor(options: LibraryOptions) {
 		super();
@@ -86,41 +100,51 @@ export default class Library extends Component {
 	 * @param reason decides which notices are shown (see RefreshReason)
 	 */
 	refresh(reason: RefreshReason): Promise<void> {
-		if (REASON_PRIORITY[reason] > REASON_PRIORITY[this.reason]) {
-			this.reason = reason;
-		}
 		const playlistId = this.playlistId;
 
-		// Already indexing this playlist: run once more when it's done, so changes made meanwhile are picked up.
-		// Several calls in the meantime share that one extra run.
 		if (this.running?.playlistId === playlistId) {
-			if (!this.queued) {
-				this.queued = this.running.promise.then(() => {
-					this.queued = null;
-					return this.refresh("background");
-				});
-			}
-			return this.queued;
+			return this.refreshAfter(this.running.promise, reason);
 		}
 
-		const promise: Promise<void> = this.index(playlistId).finally(() => {
-			if (this.running?.promise === promise) {
-				this.running = null;
-				this.reason = "background";
+		const promise: Promise<void> = this.index(playlistId, reason).finally(
+			() => {
+				if (this.running?.promise === promise) {
+					this.running = null;
+				}
 			}
-		});
+		);
 		this.running = { playlistId, promise };
 		return promise;
 	}
 
-	private async index(playlistId: string) {
+	/**
+	 * Already indexing this playlist: run once more when it's done, so changes made meanwhile are picked up.
+	 * Several calls in the meantime share that one extra run, which tells the user what any of them would.
+	 */
+	private refreshAfter(
+		running: Promise<void>,
+		reason: RefreshReason
+	): Promise<void> {
+		if (!this.queued) {
+			this.queuedReason = reason;
+			this.queued = running.then(() => {
+				this.queued = null;
+				return this.refresh(this.queuedReason);
+			});
+		} else if (REASON_PRIORITY[reason] > REASON_PRIORITY[this.queuedReason]) {
+			this.queuedReason = reason;
+		}
+		return this.queued;
+	}
+
+	private async index(playlistId: string, reason: RefreshReason) {
 		const settings = this.options.settings();
 		const playlist = findPlaylist(settings, playlistId);
 		const folders = getPlaylistFolders(settings, playlistId);
 
 		if (!playlist || folders.length === 0) {
 			// No ambience is a normal state; no music playlist means there's nothing to play
-			if (this.reason !== "background" && this.options.role === "music") {
+			if (reason !== "background" && this.options.role === "music") {
 				new Notice(
 					"Minstrel: Add a playlist in the Minstrel settings to start playing music."
 				);
@@ -129,7 +153,7 @@ export default class Library extends Component {
 			return;
 		}
 
-		if (this.reason === "manual") {
+		if (reason === "manual") {
 			new Notice(`Minstrel: Indexing "${playlist.name}"...`);
 		}
 
@@ -138,7 +162,8 @@ export default class Library extends Component {
 				this.options.app,
 				folders,
 				playlist.includeSubfolders
-			)
+			),
+			reason === "manual"
 		);
 
 		// The user may have switched playlists while indexing. Don't overwrite the new one.
@@ -148,15 +173,17 @@ export default class Library extends Component {
 
 		this.tracks.set(songs);
 
-		if (songs.length === 0 && this.reason !== "background") {
+		if (songs.length === 0 && reason !== "background") {
 			new Notice(
 				`Minstrel: No music files were found in the ${
 					folders.length === 1 ? `folder "${folders[0]}"` : "folders"
 				} of the ${ROLE_NOUN[this.options.role]} "${playlist.name}".`
 			);
-		} else if (this.reason === "manual") {
+		} else if (reason === "manual") {
 			new Notice(
-				`Minstrel: "${playlist.name}" has ${songs.length} songs.`
+				`Minstrel: "${playlist.name}" has ${songs.length} ${
+					songs.length === 1 ? "song" : "songs"
+				}.`
 			);
 		}
 	}
@@ -164,7 +191,10 @@ export default class Library extends Component {
 	/**
 	 * Builds the metadata index for the given music files, a few files at a time.
 	 */
-	private async indexFiles(files: TFile[]): Promise<LocalMusicFile[]> {
+	private async indexFiles(
+		files: TFile[],
+		reread: boolean
+	): Promise<LocalMusicFile[]> {
 		const songs: LocalMusicFile[] = new Array(files.length);
 		let nextFile = 0;
 
@@ -172,7 +202,8 @@ export default class Library extends Component {
 			while (nextFile < files.length) {
 				const index = nextFile++;
 				songs[index] = await this.options.metadataCache.get(
-					files[index]
+					files[index],
+					reread
 				);
 			}
 		};
@@ -188,11 +219,24 @@ export default class Library extends Component {
 	}
 
 	/**
+	 * A file or folder was renamed or moved: update the songs right away, rather than with the next refresh,
+	 * so they can be played in the meantime.
+	 */
+	renamePath(oldPath: string, newPath: string) {
+		const tracks = this.tracks.get();
+		const renamed = tracks.map((track) => moveSong(track, oldPath, newPath));
+		if (renamed.some((track, index) => track !== tracks[index])) {
+			this.tracks.set(renamed);
+		}
+	}
+
+	/**
 	 * Schedules a refresh when a music file or folder changed in (or around) the playlist's folders.
 	 * Called by the plugin for every vault create, modify, delete and rename.
 	 */
 	onVaultChange(file: TAbstractFile, ...paths: string[]) {
-		if (!(file instanceof TFolder) && !isMusicFile(file)) {
+		// Look at every path: a renamed file may have lost its music extension
+		if (!(file instanceof TFolder) && !paths.some(isMusicPath)) {
 			return;
 		}
 

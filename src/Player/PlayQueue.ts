@@ -1,5 +1,9 @@
+import { movePath } from "src/Utils/paths";
+
 /**
- * How many of the most recently played tracks shuffle avoids repeating.
+ * How many of the most recently played tracks shuffle avoids repeating. In playlists shorter than twice
+ * this, it's half the playlist: avoiding more would leave so little choice that every round plays in the
+ * same order.
  */
 const RECENT_WINDOW = 10;
 
@@ -12,14 +16,14 @@ const MAX_HISTORY = 100;
  * Decides which track plays next. Tracks are identified by vault path, so the queue keeps working when the
  * playlist is re-indexed and tracks move around in it.
  *
- * Shuffle works like a bag: every track plays once before any track repeats, and a new round never starts
+ * Shuffle works in rounds: every track plays once before any track repeats, and a new round never starts
  * with one of the last few tracks played. Previous and next walk back and forth through what was played.
  */
 export default class PlayQueue {
 	private history: string[] = [];
 	private position = -1;
-	/** Tracks that haven't been played yet in this shuffle round */
-	private bag: Set<string> = new Set();
+	/** Tracks already played in this shuffle round. Any other track, even one just added, is still due. */
+	private playedThisRound: Set<string> = new Set();
 	private random: () => number;
 
 	constructor(random: () => number = Math.random) {
@@ -32,7 +36,7 @@ export default class PlayQueue {
 	reset() {
 		this.history = [];
 		this.position = -1;
-		this.bag.clear();
+		this.playedThisRound.clear();
 	}
 
 	/**
@@ -89,10 +93,10 @@ export default class PlayQueue {
 			return index <= 0 ? tracks[tracks.length - 1] : tracks[index - 1];
 		}
 
-		while (this.position > 0) {
-			this.position--;
-			const track = this.history[this.position];
+		for (let position = this.position - 1; position >= 0; position--) {
+			const track = this.history[position];
 			if (tracks.includes(track)) {
+				this.position = position;
 				return track;
 			}
 		}
@@ -107,7 +111,7 @@ export default class PlayQueue {
 		// Picking a track replaces anything ahead of the current position, like a browser's history
 		this.history = this.history.slice(0, this.position + 1);
 		this.history.push(track);
-		this.bag.delete(track);
+		this.playedThisRound.add(track);
 
 		if (this.history.length > MAX_HISTORY) {
 			this.history.shift();
@@ -115,29 +119,33 @@ export default class PlayQueue {
 		this.position = this.history.length - 1;
 	}
 
+	/**
+	 * A file or folder was renamed or moved: its tracks keep their place in the history and the round.
+	 */
+	renamePath(oldPath: string, newPath: string) {
+		const rename = (track: string) => movePath(track, oldPath, newPath);
+		this.history = this.history.map(rename);
+		this.playedThisRound = new Set(
+			Array.from(this.playedThisRound, rename)
+		);
+	}
+
 	private draw(tracks: string[]): string {
-		const available = new Set(tracks);
-		this.bag.forEach((track) => {
-			if (!available.has(track)) {
-				this.bag.delete(track);
-			}
-		});
-		if (this.bag.size === 0) {
-			tracks.forEach((track) => this.bag.add(track));
+		if (tracks.every((track) => this.playedThisRound.has(track))) {
+			this.playedThisRound.clear();
 		}
 
-		const window = Math.min(RECENT_WINDOW, tracks.length - 1);
+		// Always shorter than the playlist, so there is always a track that isn't recent
+		const window = Math.min(RECENT_WINDOW, Math.floor(tracks.length / 2));
 		const recent = new Set(window > 0 ? this.history.slice(-window) : []);
+		const notRecent = tracks.filter((track) => !recent.has(track));
 
-		let candidates = Array.from(this.bag).filter(
-			(track) => !recent.has(track)
+		let candidates = notRecent.filter(
+			(track) => !this.playedThisRound.has(track)
 		);
 		if (candidates.length === 0) {
 			// Only recently played tracks are left in this round: play one that wasn't recent instead
-			candidates = tracks.filter((track) => !recent.has(track));
-		}
-		if (candidates.length === 0) {
-			candidates = Array.from(this.bag);
+			candidates = notRecent;
 		}
 
 		const track = candidates[Math.floor(this.random() * candidates.length)];

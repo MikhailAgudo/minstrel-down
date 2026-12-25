@@ -22,7 +22,33 @@ export class TFile extends TAbstractFile {
 	}
 }
 
-export class TFolder extends TAbstractFile {}
+export class TFolder extends TAbstractFile {
+	children: TAbstractFile[] = [];
+}
+
+export class Component {
+	private cleanups: (() => void)[] = [];
+	load() {
+		this.onload();
+	}
+	onload() {}
+	unload() {
+		this.cleanups.forEach((cleanup) => cleanup());
+		this.onunload();
+	}
+	onunload() {}
+	register(cleanup: () => void) {
+		this.cleanups.push(cleanup);
+	}
+	registerDomEvent(
+		el: EventTarget,
+		type: string,
+		callback: (event: Event) => void
+	) {
+		el.addEventListener(type, callback);
+		this.register(() => el.removeEventListener(type, callback));
+	}
+}
 
 export class FileSystemAdapter {}
 

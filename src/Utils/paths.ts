@@ -7,15 +7,15 @@ export function isPathInFolder(path: string, folderPath: string): boolean {
 }
 
 /**
- * Where a folder ends up after `oldPath` was renamed or moved to `newPath`.
- * Folders outside `oldPath` are returned unchanged.
+ * Where a file or folder ends up after `oldPath` was renamed or moved to `newPath`.
+ * Paths other than `oldPath` and what's inside it are returned unchanged.
  */
-export function moveFolderPath(
-	folder: string,
+export function movePath(
+	path: string,
 	oldPath: string,
 	newPath: string
 ): string {
-	return folder === oldPath || folder.startsWith(`${oldPath}/`)
-		? newPath + folder.slice(oldPath.length)
-		: folder;
+	return path === oldPath || path.startsWith(`${oldPath}/`)
+		? newPath + path.slice(oldPath.length)
+		: path;
 }

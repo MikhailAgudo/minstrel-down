@@ -55,17 +55,21 @@ const Search = () => {
 		selectedResultRef.current?.scrollIntoView({ block: "nearest" });
 	}, [selectedIndex]);
 
-	const onKeyUp = (event: React.KeyboardEvent<HTMLInputElement>) => {
-		if (results.length === 0) {
+	const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+		// While composing text (such as Chinese or Japanese), these keys belong to the input method
+		if (results.length === 0 || event.nativeEvent.isComposing) {
 			return;
 		}
 		// The results can shrink without the query changing, when the playlist is re-indexed
 		const current = Math.min(selectedIndex, results.length - 1);
 		switch (event.key) {
 			case "ArrowUp":
+				// Keep the text cursor where it is
+				event.preventDefault();
 				setSelectedIndex(Math.max(current - 1, 0));
 				break;
 			case "ArrowDown":
+				event.preventDefault();
 				setSelectedIndex(Math.min(current + 1, results.length - 1));
 				break;
 			case "Enter":
@@ -88,7 +92,7 @@ const Search = () => {
 					const input = event.target;
 					window.setTimeout(() => input.removeClass(ACTIVE_CLASS), CLOSE_DELAY);
 				}}
-				onKeyUp={onKeyUp}
+				onKeyDown={onKeyDown}
 			/>
 			<div className="minstrel-songlist-right-search-results">
 				{!trimmedQuery && (

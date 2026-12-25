@@ -12,7 +12,7 @@ import {
 	isValidPlaylistId,
 	renameFolderInPlaylists,
 } from "src/Playlists";
-import { isPathInFolder, moveFolderPath } from "src/Utils/paths";
+import { isPathInFolder, movePath } from "src/Utils/paths";
 
 const makeSettings = () => ({
 	playlist: "a",
@@ -87,7 +87,7 @@ describe("folder renames", () => {
 	it("leaves folders that only share a prefix", () => {
 		const settings = makeSettings();
 		expect(renameFolderInPlaylists(settings, "Mus", "X")).toBe(false);
-		expect(moveFolderPath("Music/Tavernous", "Music/Tavern", "X")).toBe(
+		expect(movePath("Music/Tavernous", "Music/Tavern", "X")).toBe(
 			"Music/Tavernous"
 		);
 	});

@@ -61,9 +61,9 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		});
 
 		settings.playlists.forEach((playlist, index) => {
-			const isPlaying = playlist.id === settings.playlist;
+			const isSelected = playlist.id === settings.playlist;
 			const isAmbience = playlist.id === settings.ambiencePlaylist;
-			const status = [isPlaying ? "playing" : "", isAmbience ? "ambience" : ""]
+			const status = [isSelected ? "selected" : "", isAmbience ? "ambience" : ""]
 				.filter(Boolean)
 				.join(", ");
 			new Setting(containerEl)
@@ -72,9 +72,9 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 				.addButton((component) => {
 					component.setButtonText("Play");
 					// A playlist without folders (from an older version) has nothing to play until edited
-					component.setDisabled(isPlaying || !hasFolders(playlist));
+					component.setDisabled(!hasFolders(playlist));
 					component.onClick(async () => {
-						await this.plugin.changePlaylist(playlist.id);
+						await this.plugin.selectPlaylist(playlist.id);
 						this.display();
 					});
 				})
@@ -174,7 +174,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Re-index playlist")
 			.setDesc(
-				"Playlists update automatically when music files are added, removed or moved in their folder. Use this if the playing playlist seems out of date."
+				"Playlists update automatically when music files are added, removed or moved in their folder. Use this if the selected playlist seems out of date: it reads the title, artist and album of every song again."
 			)
 			.addExtraButton((component) => {
 				component.setIcon("folder-sync");

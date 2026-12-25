@@ -60,8 +60,6 @@ export interface MigrationResult {
 	settings: MinstrelSettings;
 	/** Song metadata older versions stored in data.json. Used to fill the metadata cache. */
 	legacyIndex: LocalMusicFile[];
-	/** Position of the current track, saved by versions that didn't save its path */
-	legacyTrackIndex?: number;
 	/** Whether the data was changed and should be saved */
 	changed: boolean;
 }
@@ -149,7 +147,9 @@ function migrateFromSoundscapes(raw: RawData, result: MigrationResult) {
 		typeof raw.currentTrackIndex === "number" &&
 		typeof raw.currentTrackPath !== "string"
 	) {
-		result.legacyTrackIndex = raw.currentTrackIndex;
+		// The current track used to be saved as its position in the index
+		raw.currentTrackPath =
+			result.legacyIndex[raw.currentTrackIndex]?.fullPath;
 	}
 	delete raw.myMusicIndex;
 	delete raw.currentTrackIndex;
