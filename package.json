@@ -1,6 +1,6 @@
 {
 	"name": "minstrel",
-	"version": "0.0.2",
+	"version": "0.1.0",
 	"description": "An Obsidian plugin that plays music from folders in your vault, with shuffled playlists you can switch from the status bar. Fork of Soundscapes by Andrew McGivery.",
 	"main": "dist/main.js",
 	"scripts": {
