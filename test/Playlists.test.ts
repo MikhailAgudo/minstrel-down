@@ -11,6 +11,7 @@ import {
 	getPlaylistVolumeFraction,
 	isValidPlaylistId,
 	renameFolderInPlaylists,
+	sortPlaylistsByName,
 } from "src/Playlists";
 import { isPathInFolder, movePath } from "src/Utils/paths";
 
@@ -67,6 +68,21 @@ describe("playlists", () => {
 		// No folder
 		expect(isValidPlaylistId(settings, "b")).toBe(false);
 		expect(isValidPlaylistId(settings, "")).toBe(false);
+	});
+
+	it("sorts playlists by name for menus, without changing the original order", () => {
+		const names = ["tavern", "Battle", "Act 10", "Éclair", "Act 2", "Zoo", "ambush"];
+		const playlists = names.map((name) => createPlaylist(name, name, ["Music"]));
+		expect(sortPlaylistsByName(playlists).map((p) => p.name)).toEqual([
+			"Act 2",
+			"Act 10",
+			"ambush",
+			"Battle",
+			"Éclair",
+			"tavern",
+			"Zoo",
+		]);
+		expect(playlists.map((p) => p.name)).toEqual(names);
 	});
 
 	it("falls back to the first playlist with a folder, or none", () => {
