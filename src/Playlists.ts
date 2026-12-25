@@ -98,6 +98,16 @@ export function getPlayablePlaylists(settings: PlaylistSettings): Playlist[] {
 	return settings.playlists.filter(hasFolders);
 }
 
+/** Orders names alphabetically whatever their case, with "Act 2" before "Act 10" */
+const nameCollator = new Intl.Collator(undefined, { numeric: true });
+
+/**
+ * A copy of the playlists in alphabetical order, for menus. The settings keep the order they were added in.
+ */
+export function sortPlaylistsByName(playlists: Playlist[]): Playlist[] {
+	return [...playlists].sort((a, b) => nameCollator.compare(a.name, b.name));
+}
+
 /**
  * Whether a playlist id points at a playlist that exists and has a folder.
  */

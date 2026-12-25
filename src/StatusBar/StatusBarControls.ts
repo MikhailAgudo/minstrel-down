@@ -1,6 +1,10 @@
 import { Component, Menu, setIcon } from "obsidian";
 import type MinstrelPlugin from "main";
-import { findPlaylist, getPlayablePlaylists } from "src/Playlists";
+import {
+	findPlaylist,
+	getPlayablePlaylists,
+	sortPlaylistsByName,
+} from "src/Playlists";
 import { PLAYER_STATE } from "src/Types/Enums";
 import { PlayerStatus } from "src/Types/Interfaces";
 
@@ -207,7 +211,7 @@ export default class StatusBarControls extends Component {
 	}
 
 	/**
-	 * Adds one item per playable playlist, with the selected one checked, then a separator.
+	 * Adds one item per playable playlist, in alphabetical order with the selected one checked, then a separator.
 	 * @returns whether there was any playlist to add
 	 */
 	private addPlaylistItems(
@@ -215,7 +219,9 @@ export default class StatusBarControls extends Component {
 		selectedId: string,
 		onPick: (playlistId: string) => void
 	): boolean {
-		const playlists = getPlayablePlaylists(this.plugin.settings);
+		const playlists = sortPlaylistsByName(
+			getPlayablePlaylists(this.plugin.settings)
+		);
 		playlists.forEach((playlist) => {
 			menu.addItem((item) =>
 				item

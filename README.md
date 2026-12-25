@@ -36,7 +36,7 @@ In **Settings → Minstrel**:
 - **Shuffle**, **Autoplay** (start playing when Obsidian opens, including the ambience if it was playing) and **Fade** are under Playback, with **Re-index playlist** for when a playlist ever looks out of date (it reads every song's tags again).
 - **Compact** and **Scroll song title** change how the status bar looks.
 
-Switch playlists by clicking the playlist icon in the status bar, or with the "Switch playlist" command. The wind icon next to it does the same for the ambience. Click the volume icon to mute and unmute everything.
+Switch playlists by clicking the playlist icon in the status bar, which lists them alphabetically, or with the "Switch playlist" command. The wind icon next to it does the same for the ambience. Click the volume icon to mute and unmute everything.
 
 ### Buttons in notes
 
