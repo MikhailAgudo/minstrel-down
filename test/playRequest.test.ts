@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createCategory } from "src/Categories";
 import { createPlaylist } from "src/Playlists";
 import {
-	describeScene,
-	parseSceneBlock,
-	resolveScene,
-	sceneFromParams,
-} from "src/Scenes/scene";
+	describeRequest,
+	parseButtonBlock,
+	requestFromParams,
+	resolveRequest,
+} from "src/Scenes/playRequest";
 
 const settings = {
 	categories: [
@@ -22,58 +22,61 @@ const settings = {
 		createPlaylist("windy", "Windy", ["Windy"], "w"),
 		createPlaylist("calm-weather", "Calm", ["Calm weather"], "w"),
 	],
+	scenes: [{ id: "s1", name: "Tavern at night", categories: {} }],
 };
 
 /** What a note button with these lines does */
 const resolve = (source: string) => {
-	const { scene, errors } = parseSceneBlock(source);
+	const { request, errors } = parseButtonBlock(source);
 	expect(errors).toEqual([]);
-	const { selection, problems } = resolveScene(settings, scene);
+	const { selection, problems } = resolveRequest(settings, request);
 	return { selection: Object.fromEntries(selection), problems };
 };
 
 describe("note buttons", () => {
 	it("read a playlist per category, and a label", () => {
-		const { scene, errors } = parseSceneBlock(
+		const { request, errors } = parseButtonBlock(
 			"music: Tavern\nWeather:  Windy \nlabel: Enter the tavern\n"
 		);
 		expect(errors).toEqual([]);
-		expect(scene).toEqual({
+		expect(request).toEqual({
 			picks: [
 				{ key: "music", value: "Tavern" },
 				{ key: "weather", value: "Windy" },
 			],
 			label: "Enter the tavern",
 		});
-		expect(describeScene(scene)).toBe("Enter the tavern");
+		expect(describeRequest(request)).toBe("Enter the tavern");
 	});
 
 	it("accept names with colons, comments and aliases", () => {
-		const { scene, errors } = parseSceneBlock(
+		const { request, errors } = parseButtonBlock(
 			"# a comment\nmusic: Act 2: The Road\nambiance: Rain"
 		);
 		expect(errors).toEqual([]);
-		expect(scene.picks).toEqual([
+		expect(request.picks).toEqual([
 			{ key: "music", value: "Act 2: The Road" },
 			{ key: "ambience", value: "Rain" },
 		]);
-		expect(describeScene(scene)).toBe("Act 2: The Road + Rain");
+		expect(describeRequest(request)).toBe("Act 2: The Road + Rain");
 	});
 
 	it("say what they turn off", () => {
-		expect(describeScene(parseSceneBlock("weather: off").scene)).toBe(
+		expect(describeRequest(parseButtonBlock("weather: off").request)).toBe(
 			"Weather off"
 		);
 		expect(
-			describeScene(parseSceneBlock("music: Calm\nweather: None").scene)
+			describeRequest(
+				parseButtonBlock("music: Calm\nweather: None").request
+			)
 		).toBe("Calm + no weather");
 	});
 
 	it("report lines they don't understand, and empty blocks", () => {
-		expect(parseSceneBlock("music: A\nTavern").errors).toHaveLength(1);
-		expect(parseSceneBlock("label: Nothing").errors).toHaveLength(1);
-		expect(parseSceneBlock("").errors).toEqual([
-			'Add a line with a category and a playlist, such as "music: Tavern".',
+		expect(parseButtonBlock("music: A\nTavern").errors).toHaveLength(1);
+		expect(parseButtonBlock("label: Nothing").errors).toHaveLength(1);
+		expect(parseButtonBlock("").errors).toEqual([
+			'Add a line with a scene, such as "scene: Tavern at night", or with a category and a playlist, such as "music: Tavern".',
 		]);
 	});
 });
@@ -81,7 +84,7 @@ describe("note buttons", () => {
 describe("links", () => {
 	it("use their parameters as categories, except the ones with another meaning", () => {
 		expect(
-			sceneFromParams({
+			requestFromParams({
 				action: "minstrel",
 				vault: "Campaign",
 				control: "next",
@@ -98,7 +101,7 @@ describe("links", () => {
 	});
 });
 
-describe("resolveScene", () => {
+describe("resolveRequest", () => {
 	it("finds each category's playlist by name, whatever the case", () => {
 		expect(resolve("music: tavern\nWEATHER: calm")).toEqual({
 			selection: { music: "tavern", w: "calm-weather" },
@@ -106,13 +109,25 @@ describe("resolveScene", () => {
 		});
 	});
 
-	it("turns categories off, but not the music", () => {
-		expect(resolve("weather: off")).toEqual({
-			selection: { w: "" },
+	it("turns categories off", () => {
+		expect(resolve("weather: off\nmusic: None")).toEqual({
+			selection: { w: "", music: "" },
 			problems: [],
 		});
-		expect(resolve("music: off").problems).toEqual([
-			'No playlist named "off" in Music.',
+	});
+
+	it("finds a saved scene, with categories that differ from it", () => {
+		const { request } = parseButtonBlock(
+			"Scene: tavern at night \nweather: Windy"
+		);
+		expect(describeRequest(request)).toBe("tavern at night + Windy");
+		const { scene, selection, problems } = resolveRequest(settings, request);
+		expect(scene?.id).toBe("s1");
+		expect(Object.fromEntries(selection)).toEqual({ w: "windy" });
+		expect(problems).toEqual([]);
+
+		expect(resolve("scene: Nope").problems).toEqual([
+			'No scene named "Nope".',
 		]);
 	});
 

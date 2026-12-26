@@ -1,5 +1,6 @@
 import { MUSIC_CATEGORY_ID } from "src/Categories";
 import { Playlist } from "src/Types/Interfaces";
+import { isSameName } from "src/Utils/names";
 import { movePath } from "src/Utils/paths";
 
 /**
@@ -45,14 +46,12 @@ export function findPlaylistByName(
 	playlists: Playlist[],
 	nameOrId: string
 ): Playlist | undefined {
-	const query = nameOrId.trim().toLowerCase();
-	if (!query) {
+	if (!nameOrId.trim()) {
 		return undefined;
 	}
 	return (
-		playlists.find(
-			(playlist) => playlist.name.trim().toLowerCase() === query
-		) ?? playlists.find((playlist) => playlist.id === nameOrId.trim())
+		playlists.find(({ name }) => isSameName(name, nameOrId)) ??
+		playlists.find(({ id }) => id === nameOrId.trim())
 	);
 }
 
@@ -97,16 +96,6 @@ export function getPlayablePlaylistsIn(
 	return getPlayablePlaylists(settings).filter(
 		(playlist) => playlist.category === categoryId
 	);
-}
-
-/** Orders names alphabetically whatever their case, with "Act 2" before "Act 10" */
-const nameCollator = new Intl.Collator(undefined, { numeric: true });
-
-/**
- * A copy of the playlists in alphabetical order, for menus. The settings keep the order they were added in.
- */
-export function sortPlaylistsByName(playlists: Playlist[]): Playlist[] {
-	return [...playlists].sort((a, b) => nameCollator.compare(a.name, b.name));
 }
 
 /**

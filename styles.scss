@@ -30,6 +30,17 @@
 	.minstrel-statusbar-mixerbutton {
 		margin-left: 4px;
 
+		.minstrel-statusbar-scene {
+			max-width: 200px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+
+			&:not(:empty) {
+				margin-left: 6px;
+			}
+		}
+
 		// Something plays under the music
 		&.is-active {
 			color: var(--interactive-accent);
@@ -93,6 +104,11 @@ button.minstrel-button-disabled {
 			background-color: var(--interactive-accent);
 			color: var(--text-on-accent);
 		}
+
+		// Its scene plays, but something was changed since
+		&.is-adjusted {
+			box-shadow: 0 0 0 1px var(--interactive-accent);
+		}
 	}
 
 	.minstrel-scene-problem,
@@ -108,6 +124,14 @@ button.minstrel-button-disabled {
 
 .minstrel-category {
 	margin-bottom: 1.5em;
+}
+
+// Keeps its place, so the dropdown doesn't move
+.minstrel-scene-category--silent {
+	.minstrel-volume-label,
+	input[type="range"] {
+		visibility: hidden;
+	}
 }
 
 .minstrel-folder-row .setting-item-control {

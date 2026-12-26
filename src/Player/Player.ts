@@ -310,11 +310,16 @@ export default class Player extends Component {
 
 	/**
 	 * Apply a change of volume, mute or playlist volume. A fade in progress follows the new volume by itself.
+	 * @param fade whether to move to it gradually (when fading is on), rather than follow a slider
 	 */
-	updateVolume() {
-		if (!this.fader.isFading) {
-			this.audio.volume = this.targetVolume;
+	updateVolume(fade = false) {
+		if (this.fader.isFading) {
+			return;
 		}
+		this.fader.fadeTo(
+			() => this.targetVolume,
+			fade && !this.audio.paused ? this.fadeDuration : 0
+		);
 	}
 
 	private nextTrackPath(): string | undefined {

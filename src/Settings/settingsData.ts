@@ -12,10 +12,17 @@ import {
 	getFallbackPlaylistId,
 	isSelectable,
 } from "src/Playlists";
-import { Category, LocalMusicFile, Playlist } from "src/Types/Interfaces";
+import { findScene, normalizeScenes } from "src/Scenes/scenes";
+import {
+	Category,
+	LocalMusicFile,
+	Playlist,
+	Scene,
+} from "src/Types/Interfaces";
 
 /**
- * Bump this and add a step to migrateSettings() whenever the shape of the saved settings changes.
+ * Bump this and add a step to migrateSettings() whenever the shape of the saved settings changes. A new
+ * setting only needs a default.
  */
 export const SETTINGS_VERSION = 4;
 
@@ -27,6 +34,10 @@ export interface MinstrelSettings {
 	/** The music first, then the others in the order they're shown */
 	categories: Category[];
 	playlists: Playlist[];
+	/** In the order they were added */
+	scenes: Scene[];
+	/** Id of the scene that was played last, or "" */
+	activeScene: string;
 	/** The master volume of all categories, 0 to 100 */
 	volume: number;
 	autoplay: boolean;
@@ -44,6 +55,8 @@ export const DEFAULT_SETTINGS: MinstrelSettings = {
 	settingsVersion: SETTINGS_VERSION,
 	categories: createDefaultCategories(),
 	playlists: [],
+	scenes: [],
+	activeScene: "",
 	volume: 25,
 	autoplay: false,
 	shuffle: true,
@@ -125,6 +138,14 @@ export function migrateSettings(data: unknown): MigrationResult {
 			category.playing = false;
 		}
 	});
+
+	settings.scenes = normalizeScenes(
+		settings,
+		getRecordsWithId(settings.scenes)
+	);
+	if (!findScene(settings, settings.activeScene)) {
+		settings.activeScene = "";
+	}
 
 	result.settings = settings;
 	return result;
@@ -237,6 +258,8 @@ function migrateToCategories(raw: RawData) {
 		...createCategory(MUSIC_CATEGORY_ID, "Music"),
 		playlist: musicPlaylist,
 		volume: relativeVolume(musicVolume),
+		// Version 3 didn't keep track: with autoplay, the music always played
+		playing: true,
 	};
 	const ambience: Category = {
 		...createCategory(AMBIENCE_CATEGORY_ID, "Ambience"),

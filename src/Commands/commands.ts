@@ -126,8 +126,8 @@ function getCategoryCommands(
 }
 
 /**
- * Keeps the commands of each category, and one "Play playlist: <name>" command per playlist, so each can have
- * its own hotkey.
+ * Keeps the commands of each category, and one "Play playlist: <name>" or "Play scene: <name>" command per
+ * playlist and scene, so each can have its own hotkey.
  */
 export class DynamicCommands {
 	private plugin: MinstrelPlugin;
@@ -139,7 +139,7 @@ export class DynamicCommands {
 	}
 
 	/**
-	 * Adds the commands of new categories and playlists, and drops those of removed ones. When one was renamed
+	 * Adds the commands of new categories, playlists and scenes, and drops those of removed ones. When one was renamed
 	 * its commands are replaced, since a command's name can't change. Call it whenever they may have changed.
 	 */
 	sync() {
@@ -149,6 +149,14 @@ export class DynamicCommands {
 		settings.categories
 			.flatMap((category) => getCategoryCommands(plugin, category))
 			.forEach((command) => wanted.set(command.id, command));
+		settings.scenes.forEach((scene) => {
+			const id = `play-scene-${scene.id}`;
+			wanted.set(id, {
+				id,
+				name: `Play scene: ${scene.name}`,
+				callback: () => plugin.playScene(scene.id),
+			});
+		});
 		getPlayablePlaylists(settings).forEach((playlist) => {
 			const id = `play-playlist-${playlist.id}`;
 			wanted.set(id, {

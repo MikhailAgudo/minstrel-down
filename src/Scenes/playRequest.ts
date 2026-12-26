@@ -2,7 +2,6 @@ import {
 	CategorySettings,
 	findCategoryByName,
 	getBackgroundCategories,
-	isMusicCategory,
 } from "src/Categories";
 import {
 	PlaylistSettings,
@@ -10,40 +9,45 @@ import {
 	getPlayablePlaylists,
 	getPlayablePlaylistsIn,
 } from "src/Playlists";
-import { Category, Playlist } from "src/Types/Interfaces";
+import { SceneSettings, findSceneByName } from "src/Scenes/scenes";
+import { Category, Playlist, Scene } from "src/Types/Interfaces";
 
 /**
- * A "scene" is what a note button or an obsidian://minstrel link starts: a playlist for one or more
- * categories, for example a tavern playlist with market noise and rain under it.
+ * What a note button or an obsidian://minstrel link asks for: a saved scene, or a playlist for one or more
+ * categories, or a scene with some categories different.
  */
-export interface Scene {
-	picks: ScenePick[];
+export interface PlayRequest {
+	/** Name of a saved scene */
+	scene?: string;
+	picks: CategoryPick[];
 	/** Text of the note button */
 	label?: string;
 }
 
 /** One line of a note button, or one parameter of a link, as it was typed */
-export interface ScenePick {
+export interface CategoryPick {
 	/** A category's name, PLAYLIST_KEY or AMBIENCE_KEY, in lower case */
 	key: string;
 	/** A playlist's name (or id), or one of OFF_VALUES */
 	value: string;
 }
 
-export interface ParsedScene {
-	scene: Scene;
+export interface ParsedRequest {
+	request: PlayRequest;
 	/** Lines that couldn't be understood, to show in the note */
 	errors: string[];
 }
 
-/** What a scene does with the current settings */
-export interface ResolvedScene {
-	/** The playlist each category switches to, by category id. "" turns the category off. */
+/** What a request does with the current settings */
+export interface ResolvedRequest {
+	scene?: Scene;
+	/** The playlist each category switches to, by category id, whatever the scene says. "" turns it off. */
 	selection: Map<string, string>;
-	/** Names that don't match a category or playlist, in words for the user */
+	/** Names that don't match a scene, category or playlist, in words for the user */
 	problems: string[];
 }
 
+const SCENE_KEY = "scene";
 /** Plays a playlist in whichever category it's in */
 const PLAYLIST_KEY = "playlist";
 /**
@@ -71,10 +75,11 @@ function isOff(value: string): boolean {
  *     weather: Light rain
  *     label: Enter the tavern
  *
- * Any category can be used by name. Whether the names exist is checked by resolveScene().
+ * Any category can be used by name, and "scene: Tavern at night" plays a saved scene. Whether the names exist
+ * is checked by resolveRequest().
  */
-export function parseSceneBlock(source: string): ParsedScene {
-	const scene: Scene = { picks: [] };
+export function parseButtonBlock(source: string): ParsedRequest {
+	const request: PlayRequest = { picks: [] };
 	const errors: string[] = [];
 
 	source.split(/\r?\n/).forEach((rawLine) => {
@@ -94,58 +99,75 @@ export function parseSceneBlock(source: string): ParsedScene {
 		const key = line.slice(0, separator).trim().toLowerCase();
 		const value = line.slice(separator + 1).trim();
 		if (!LABEL_KEYS.includes(key)) {
-			setPick(scene, key, value);
+			setValue(request, key, value);
 		} else if (value) {
-			scene.label = value;
+			request.label = value;
 		}
 	});
 
-	if (scene.picks.length === 0 && errors.length === 0) {
+	if (isEmptyRequest(request) && errors.length === 0) {
 		errors.push(
-			'Add a line with a category and a playlist, such as "music: Tavern".'
+			'Add a line with a scene, such as "scene: Tavern at night", or with a category and a playlist, such as "music: Tavern".'
 		);
 	}
 
-	return { scene, errors };
+	return { request, errors };
 }
 
 /**
  * Reads the parameters of an obsidian://minstrel link, such as obsidian://minstrel?music=Tavern&weather=off
  */
-export function sceneFromParams(params: Record<string, string>): Scene {
-	const scene: Scene = { picks: [] };
+export function requestFromParams(params: Record<string, string>): PlayRequest {
+	const request: PlayRequest = { picks: [] };
 	Object.entries(params).forEach(([name, value]) => {
 		const key = name.trim().toLowerCase();
 		if (!OTHER_LINK_PARAMS.includes(key)) {
-			setPick(scene, key, value.trim());
+			setValue(request, key, value.trim());
 		}
 	});
-	return scene;
+	return request;
 }
 
-/** Adds a pick, replacing an earlier one with the same key */
-function setPick(scene: Scene, rawKey: string, value: string) {
+/** Whether there's nothing to play in it */
+export function isEmptyRequest({ scene, picks }: PlayRequest): boolean {
+	return !scene && picks.length === 0;
+}
+
+/** Sets the scene or a category's pick, replacing an earlier one with the same key */
+function setValue(request: PlayRequest, rawKey: string, value: string) {
 	const key = KEY_ALIASES[rawKey] ?? rawKey;
-	if (key === PLAYLIST_KEY && !value) {
+	if ((key === PLAYLIST_KEY || key === SCENE_KEY) && !value) {
 		return;
 	}
-	scene.picks = [
-		...scene.picks.filter((pick) => pick.key !== key),
+	if (key === SCENE_KEY) {
+		request.scene = value;
+		return;
+	}
+	request.picks = [
+		...request.picks.filter((pick) => pick.key !== key),
 		{ key, value },
 	];
 }
 
 /**
- * Looks up the categories and playlists a scene names.
+ * Looks up the scene, categories and playlists a request names.
  */
-export function resolveScene(
-	settings: CategorySettings & PlaylistSettings,
-	scene: Scene
-): ResolvedScene {
-	const resolved: ResolvedScene = { selection: new Map(), problems: [] };
-	const { selection, problems } = resolved;
+export function resolveRequest(
+	settings: SceneSettings,
+	request: PlayRequest
+): ResolvedRequest {
+	const selection = new Map<string, string>();
+	const problems: string[] = [];
 
-	scene.picks.forEach(({ key, value }) => {
+	const scene =
+		request.scene !== undefined
+			? findSceneByName(settings, request.scene)
+			: undefined;
+	if (request.scene !== undefined && !scene) {
+		problems.push(`No scene named "${request.scene}".`);
+	}
+
+	request.picks.forEach(({ key, value }) => {
 		if (key === PLAYLIST_KEY || key === AMBIENCE_KEY) {
 			const background = getBackgroundCategories(settings);
 			if (key === AMBIENCE_KEY && isOff(value)) {
@@ -172,19 +194,18 @@ export function resolveScene(
 			problems.push(`No category named "${key}".`);
 			return;
 		}
-		if (!isMusicCategory(category) && isOff(value)) {
-			selection.set(category.id, "");
-			return;
-		}
+		// A playlist can be called "Off" too, or "None"
 		const playlist = findPlaylistInCategories(settings, [category], value);
-		if (playlist) {
+		if (!playlist && isOff(value)) {
+			selection.set(category.id, "");
+		} else if (playlist) {
 			selection.set(category.id, playlist.id);
 		} else {
 			problems.push(describeMissingPlaylist(settings, value, category));
 		}
 	});
 
-	return resolved;
+	return { scene, selection, problems };
 }
 
 /** The first playable playlist with this name, in the order of the categories */
@@ -206,7 +227,7 @@ function findPlaylistInCategories(
 }
 
 /**
- * 'No playlist named "Tavern".', or where the playlist is when it's in a category the scene doesn't mean.
+ * 'No playlist named "Tavern".', or where the playlist is when it's in a category the request doesn't mean.
  */
 function describeMissingPlaylist(
 	settings: CategorySettings & PlaylistSettings,
@@ -226,20 +247,23 @@ function describeMissingPlaylist(
 }
 
 /**
- * Default button text: "Tavern", "Tavern + Light rain", or "Weather off".
+ * Default button text: "Tavern at night", "Tavern", "Tavern + Light rain", or "Weather off".
  */
-export function describeScene(scene: Scene): string {
-	if (scene.label) {
-		return scene.label;
+export function describeRequest({ scene, picks, label }: PlayRequest): string {
+	if (label) {
+		return label;
 	}
-	return scene.picks
-		.map(({ key, value }, index) => {
-			if (key === PLAYLIST_KEY || !isOff(value)) {
-				return value;
-			}
-			return index === 0
-				? `${key.charAt(0).toUpperCase()}${key.slice(1)} off`
-				: `no ${key}`;
-		})
-		.join(" + ");
+	const parts = scene ? [scene] : [];
+	picks.forEach(({ key, value }) => {
+		if (key === PLAYLIST_KEY || !isOff(value)) {
+			parts.push(value);
+		} else {
+			parts.push(
+				parts.length === 0
+					? `${key.charAt(0).toUpperCase()}${key.slice(1)} off`
+					: `no ${key}`
+			);
+		}
+	});
+	return parts.join(" + ");
 }

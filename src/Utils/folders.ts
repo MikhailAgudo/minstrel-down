@@ -2,9 +2,7 @@ import { App, TFolder } from "obsidian";
 import { cleanFolders } from "src/Playlists";
 import { Playlist } from "src/Types/Interfaces";
 import { getMusicFilesInFolder } from "src/Utils/musicFiles";
-
-/** Orders names like a file explorer does, with "Act 2" before "Act 10" */
-const nameCollator = new Intl.Collator(undefined, { numeric: true });
+import { sortByName } from "src/Utils/names";
 
 /** Finds a vault folder. "/" is the whole vault. */
 function getFolder(app: App, path: string): TFolder | undefined {
@@ -35,10 +33,11 @@ export function scanSubfolders(
 	path: string,
 	playlists: Playlist[]
 ): SubfolderScan {
-	const withMusic = (getFolder(app, path)?.children ?? [])
-		.filter((child): child is TFolder => child instanceof TFolder)
-		.filter((folder) => getMusicFilesInFolder(app, folder.path).length > 0)
-		.sort((a, b) => nameCollator.compare(a.name, b.name));
+	const withMusic = sortByName(
+		(getFolder(app, path)?.children ?? [])
+			.filter((child): child is TFolder => child instanceof TFolder)
+			.filter((folder) => getMusicFilesInFolder(app, folder.path).length > 0)
+	);
 	const playedFolders = playlists.flatMap(({ folders }) => cleanFolders(folders));
 	const subfolders = withMusic.filter(
 		(folder) => !playedFolders.includes(folder.path)

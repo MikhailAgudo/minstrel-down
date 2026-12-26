@@ -30,6 +30,7 @@
 
 	// Obsidian styles buttons as raised blocks: these are icons, chips and a link
 	.clickable-icon,
+	.minstrel-mixer-scene,
 	.minstrel-mixer-playlist,
 	.minstrel-mixer-link {
 		cursor: var(--cursor);
@@ -55,7 +56,7 @@
 		}
 	}
 
-	.minstrel-mixer-category {
+	.minstrel-mixer-section {
 		display: flex;
 		flex-direction: column;
 		gap: var(--size-4-2);
@@ -63,7 +64,7 @@
 		border-top: 1px solid var(--background-modifier-border);
 	}
 
-	.minstrel-mixer-category-header {
+	.minstrel-mixer-section-header {
 		display: flex;
 		align-items: center;
 		gap: var(--size-4-2);
@@ -73,14 +74,14 @@
 		}
 	}
 
-	.minstrel-mixer-category-name {
+	.minstrel-mixer-section-name {
 		margin: 0;
 		font-size: var(--font-ui-medium);
 		font-weight: var(--font-semibold);
 		line-height: var(--line-height-tight);
 	}
 
-	.minstrel-mixer-category-status {
+	.minstrel-mixer-section-status {
 		flex: 1 1 0;
 		min-width: 0;
 		color: var(--text-muted);
@@ -141,7 +142,94 @@
 		}
 	}
 
-	.minstrel-mixer-empty {
+	.minstrel-mixer-scenes {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--size-4-2);
+	}
+
+	.minstrel-mixer-scene {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		height: auto;
+		min-height: 48px;
+		padding: var(--size-2-3) var(--size-4-3);
+		border: 1px solid var(--background-modifier-border);
+		border-radius: var(--radius-m);
+		background: var(--interactive-normal);
+		color: var(--text-normal);
+		line-height: var(--line-height-tight);
+		text-align: start;
+		white-space: normal;
+
+		&:hover {
+			background: var(--interactive-hover);
+		}
+
+		&[aria-pressed="true"] {
+			border-color: var(--interactive-accent);
+			background: var(--interactive-accent);
+			color: var(--text-on-accent);
+
+			&:hover {
+				background: var(--interactive-accent-hover);
+			}
+		}
+
+		// The scene that was played, but not what's playing now
+		&.minstrel-mixer-scene--adjusted,
+		&.minstrel-mixer-scene--adjusted:hover {
+			background: var(--background-modifier-active-hover);
+			color: var(--text-normal);
+		}
+	}
+
+	.minstrel-mixer-scene-name {
+		max-width: 100%;
+		font-size: var(--font-ui-small);
+		font-weight: var(--font-semibold);
+		overflow-wrap: anywhere;
+	}
+
+	.minstrel-mixer-scene-hint {
+		font-size: var(--font-ui-smaller);
+	}
+
+	.minstrel-mixer-new-scene {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--size-2-3);
+
+		input {
+			flex: 1 1 120px;
+			min-width: 0;
+		}
+
+		button:disabled {
+			opacity: 0.5;
+		}
+
+		.minstrel-mixer-hint {
+			flex-basis: 100%;
+		}
+	}
+
+	.minstrel-mixer-changes {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--size-4-2);
+		color: var(--text-muted);
+		font-size: var(--font-ui-small);
+
+		button {
+			flex: none;
+		}
+	}
+
+	.minstrel-mixer-hint {
 		color: var(--text-muted);
 		font-size: var(--font-ui-small);
 	}
@@ -149,6 +237,7 @@
 	.minstrel-mixer-link {
 		display: inline;
 		height: auto;
+		margin-inline-start: auto;
 		padding: 0;
 		color: var(--text-accent);
 
@@ -156,8 +245,11 @@
 		&:hover {
 			background: none;
 		}
-		font-size: inherit;
-		text-decoration: underline;
+		font-size: var(--font-ui-small);
+
+		&:hover {
+			text-decoration: underline;
+		}
 	}
 }
 

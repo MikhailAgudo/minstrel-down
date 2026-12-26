@@ -15,6 +15,21 @@ export interface Category {
 	playing: boolean;
 }
 
+/** A saved setup of the categories, played with one click */
+export interface Scene {
+	id: string;
+	name: string;
+	/** What each category does, by category id. One that's missing, because it was made later, is off. */
+	categories: Record<string, SceneCategory>;
+}
+
+export interface SceneCategory {
+	/** Id of the playlist to play, "" to turn the category off, or null to leave it as it is */
+	playlist: string | null;
+	/** The category's volume (0 to 100) while the playlist plays */
+	volume: number;
+}
+
 /** A playlist the user created from one or more vault folders */
 export interface Playlist {
 	id: string;
