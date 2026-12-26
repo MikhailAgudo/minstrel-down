@@ -103,8 +103,14 @@ export default class Channel extends Component {
 
 	/**
 	 * Play a playlist the user picked. The one that's already selected resumes instead of starting over.
+	 * @param playlistId a playlist's id, or "" to turn the category off. The music only pauses then, so it
+	 * always has a playlist for the play button to go on with.
 	 */
 	async select(playlistId: string) {
+		if (!playlistId && this.isMusic) {
+			this.player.pause();
+			return;
+		}
 		if (playlistId && playlistId === this.playlistId) {
 			this.player.play();
 			return;

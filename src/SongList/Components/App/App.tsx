@@ -1,11 +1,11 @@
 import React, { memo } from "react";
-import Icon from "../Icon/Icon";
+import Icon from "src/React/Icon";
 import Header from "../Header/Header";
 import secondsToMinutesAndSeconds from "../../Utils/secondsToMinutesAndSeconds";
 import { LocalMusicFile } from "src/Types/Interfaces";
 import { PLAYER_STATE } from "src/Types/Enums";
-import usePlugin from "../../Hooks/usePlugin";
-import useStore from "../../Hooks/useStore";
+import usePlugin from "src/React/usePlugin";
+import useStore from "src/React/useStore";
 import { getMusicPlaylistId } from "src/Categories";
 import { findPlaylist } from "src/Playlists";
 

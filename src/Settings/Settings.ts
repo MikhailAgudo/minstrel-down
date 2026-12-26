@@ -400,7 +400,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 			containerEl,
 			"compactStatusBar",
 			"Compact",
-			"Show only the buttons. Hover the playlist button to see what's playing."
+			"Show only the buttons. Hover the mixer button to see what's playing."
 		);
 		this.addStatusBarToggle(
 			containerEl,

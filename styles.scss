@@ -1,3 +1,4 @@
+@use "src/MixerPanel/MixerPanel";
 @use "src/SongList/Components/App/App";
 @use "src/SongList/Components/Header/Header";
 @use "src/SongList/Components/Search/Search";
@@ -26,9 +27,13 @@
 		margin-left: 4px;
 	}
 
-	.minstrel-statusbar-playlistbutton {
+	.minstrel-statusbar-mixerbutton {
 		margin-left: 4px;
-		position: relative;
+
+		// Something plays under the music
+		&.is-active {
+			color: var(--interactive-accent);
+		}
 	}
 
 	.minstrel-statusbar-nowplaying {
@@ -64,14 +69,6 @@ button.minstrel-button-disabled {
 
 	&.minstrel-folder-status--error {
 		color: var(--text-error);
-	}
-}
-
-.minstrel-statusbar .minstrel-statusbar-backgroundbutton {
-	margin-left: 4px;
-
-	&.is-active {
-		color: var(--interactive-accent);
 	}
 }
 

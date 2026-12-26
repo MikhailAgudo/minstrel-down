@@ -12,10 +12,11 @@ Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-s
 - **Fades.** Sounds fade out and in when you skip, switch playlists, pause or play. The length is a setting; 0 turns it off.
 - **Media keys.** Keyboard media keys, headset buttons and the system's media overlay control the music and show what's playing.
 - **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs (or half the playlist, for playlists under 20 songs), and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
-- **Status bar player.** Play, pause and skip the music, pick a playlist for any category, see what's playing, change the volume and mute from the status bar. A compact mode shows only the buttons.
+- **Mixer.** One panel with every category, its playlists as buttons and its volume: a click on Windy starts the wind. Open it from the status bar while you need it, or pin it in the sidebar.
+- **Status bar player.** Play, pause and skip the music, open the mixer, see what's playing, change the volume and mute from the status bar. A compact mode shows only the buttons.
 - **Song list.** Every song of the selected music playlist, with search and a seek bar. Open it from the music ribbon icon or the "Open song list" command.
 - **Stays in sync.** Playlists update by themselves when you add, remove, rename or move music files and folders in the vault.
-- **Commands.** Every action can be bound to a hotkey: play/pause, next and previous track, switch playlist, toggle shuffle, open song list, volume up and down, and mute. Each category has commands for its volume, and the ones under the music also to switch playlist, play/pause and turn off. Each playlist has a "Play playlist: <name>" command.
+- **Commands.** Every action can be bound to a hotkey: play/pause, next and previous track, switch playlist, toggle shuffle, open song list, open mixer, volume up and down, and mute. Each category has commands for its volume, and the ones under the music also to switch playlist, play/pause and turn off. Each playlist has a "Play playlist: <name>" command.
 
 ## Installing
 
@@ -38,7 +39,18 @@ In **Settings → Minstrel**:
 - **Shuffle**, **Autoplay** (start playing when Obsidian opens, including the other categories that were playing) and **Fade** are under Playback, with **Re-index playlist** for when a playlist ever looks out of date (it reads every song's tags again).
 - **Compact** and **Scroll song title** change how the status bar looks.
 
-Switch playlists by clicking the playlist icon in the status bar, which lists them alphabetically, or with the "Switch playlist" command. The wind icon next to it does the same for every other category, and can turn each off. The slider is the volume of everything together, and the volume icon mutes and unmutes everything. Play, pause, skip and the media keys control the music only.
+The status bar has the playback buttons and the volume of everything together; click the volume icon to mute and unmute. Play, pause, skip and the media keys control the music only.
+
+### The mixer
+
+Click the sliders icon in the status bar to open the mixer. It shows every category with its playlists in alphabetical order:
+
+- Click a playlist to play it in its category. Click it again, or click **Off**, to turn that category off. For the music, that's the same as pausing.
+- The slider next to a category's name is its volume, and the one at the top is the volume of everything.
+- An outlined playlist is selected but paused. Click it to go on.
+- The pin moves the mixer to the sidebar, where it stays open. The status bar icon then shows and hides it there. The pin with a line through it moves it back.
+
+The "Open mixer" command and the sliders icon in the ribbon open it in the sidebar directly, also on mobile. The "Switch playlist" command, and the "Switch" command of each category, search the playlists by name instead.
 
 ### Coming from version 0.1.0
 
@@ -103,11 +115,13 @@ How the code is organized:
 | `src/Commands/` | The command palette commands, including those of each category and playlist. |
 | `src/Scenes/` | Note buttons (`minstrel` code blocks) and `obsidian://minstrel` links. |
 | `src/StatusBar/` | The status bar mini player. |
+| `src/MixerPanel/` | The mixer panel (React), in the sidebar or above the status bar. |
 | `src/PlaylistPicker/` | The search that the "Switch" commands open. |
 | `src/Settings/` | The settings tab, what its buttons change (`edits.ts`), settings defaults and migrations from older versions. |
 | `src/CategoryModal/`, `src/EditPlaylistModal/` | The windows to add or edit categories and playlists. |
 | `src/Categories.ts`, `src/Playlists.ts` | Helpers for finding categories, playlists and their folders. |
 | `src/SongList/` | The song list view (React). |
+| `src/React/` | What the React views share: access to the plugin and its stores, and icons. |
 | `src/Utils/` | Shared helpers: music file lookup, paths, the `Store` that shares state with the views, setting controls, and the few private Obsidian APIs the plugin uses (`obsidianInternals.ts`). |
 | `test/` | Unit tests. |
 

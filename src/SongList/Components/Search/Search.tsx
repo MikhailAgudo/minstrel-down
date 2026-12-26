@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import Icon from "../Icon/Icon";
-import usePlugin from "../../Hooks/usePlugin";
-import useStore from "../../Hooks/useStore";
+import Icon from "src/React/Icon";
+import usePlugin from "src/React/usePlugin";
+import useStore from "src/React/useStore";
 import { LocalMusicFile } from "src/Types/Interfaces";
 
 /** How many songs the results list shows at most */

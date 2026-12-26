@@ -137,6 +137,23 @@ describe("Mixer", () => {
 		expect(audio("music").volume).toBe(0.5);
 	});
 
+	it("pauses the music when it's turned off, so it can go on", async () => {
+		const { mixer, category, audio } = await makeMixer();
+		mixer.music.select("tavern");
+		await wait();
+		audio("music").currentTime = 42;
+
+		mixer.music.select("");
+		await wait();
+		expect(mixer.playing.get()).toEqual([]);
+		expect(category("music")?.playlist).toBe("tavern");
+
+		mixer.music.select("tavern");
+		await wait();
+		expect(audio("music").paused).toBe(false);
+		expect(audio("music").currentTime).toBe(42);
+	});
+
 	it("plays the playlist that was picked last, also while one fades out", async () => {
 		const { mixer, audio } = await makeMixer({ fadeDuration: FADE });
 		const weather = mixer.get("weather");
