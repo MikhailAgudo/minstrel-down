@@ -27,16 +27,18 @@ describe("obsidian://minstrel links", () => {
 		messages().length = 0;
 	});
 
-	it("starts the scene named by playlist and ambience", () => {
+	it("starts the scene named by its categories", () => {
 		const plugin = makePlugin();
 		handleMinstrelLink(plugin as unknown as MinstrelPlugin, {
 			action: "minstrel",
-			playlist: "Tavern",
-			ambience: "off",
+			music: "Tavern",
+			Weather: "off",
 		});
 		expect(plugin.playScene).toHaveBeenCalledWith({
-			playlist: "Tavern",
-			ambience: null,
+			picks: [
+				{ key: "music", value: "Tavern" },
+				{ key: "weather", value: "off" },
+			],
 		});
 	});
 

@@ -6,30 +6,35 @@ import {
 	WorkspaceLeaf,
 	debounce,
 } from "obsidian";
-import { PlaylistCommands, registerCommands } from "src/Commands/commands";
+import {
+	MUSIC_CATEGORY_ID,
+	findCategory,
+	getBackgroundCategories,
+} from "src/Categories";
+import { DynamicCommands, registerCommands } from "src/Commands/commands";
 import { SONG_LIST_VIEW_TYPE, SongListView } from "src/SongList/SongListView";
-import Library from "src/Library/Library";
+import type Library from "src/Library/Library";
 import MetadataCache from "src/Library/MetadataCache";
 import MediaSessionControls from "src/MediaSession/MediaSessionControls";
-import Player from "src/Player/Player";
+import Mixer from "src/Mixer/Mixer";
+import type Player from "src/Player/Player";
 import StatusBarControls from "src/StatusBar/StatusBarControls";
 import PlaylistSuggestModal from "src/PlaylistPicker/PlaylistSuggestModal";
 import {
 	clampVolume,
-	findPlayablePlaylistByName,
-	getPlaylistVolumeFraction,
+	findPlaylist,
 	renameFolderInPlaylists,
 } from "src/Playlists";
 import { handleMinstrelLink } from "src/Scenes/links";
 import SceneButton from "src/Scenes/SceneButton";
-import { Scene, describeMissingPlaylists } from "src/Scenes/scene";
+import { Scene, resolveScene } from "src/Scenes/scene";
 import {
 	MinstrelSettings,
 	migrateSettings,
 } from "src/Settings/settingsData";
 import { MinstrelSettingsTab } from "src/Settings/Settings";
 import { openPluginSettings } from "src/Utils/obsidianInternals";
-import { LocalMusicFile } from "src/Types/Interfaces";
+import { Category, LocalMusicFile } from "src/Types/Interfaces";
 import Store from "src/Utils/Store";
 
 /**
@@ -45,8 +50,8 @@ if (process.env.NODE_ENV === "development") {
 
 /**
  * Wires the plugin together:
- * - `library` keeps the selected playlist's songs in sync with the vault, and `player` plays them,
- * - `ambienceLibrary` and `ambiencePlayer` do the same for the ambience playing under the music,
+ * - `mixer` plays all categories together: each has a library (the selected playlist's songs) and a player,
+ * - `library` and `player` are the music's, which the playback commands, media keys and song list control,
  * - `statusBar` is the mini player,
  * - the song list view (React), the settings tab, note buttons and links read and change state through
  *   this class.
@@ -55,17 +60,28 @@ export default class MinstrelPlugin extends Plugin {
 	settings!: MinstrelSettings;
 	/** Published copy of the settings, for the React view and note buttons */
 	settingsStore!: Store<MinstrelSettings>;
-	library!: Library;
-	player!: Player;
-	ambienceLibrary!: Library;
-	ambiencePlayer!: Player;
+	mixer!: Mixer;
 	statusBar!: StatusBarControls;
-	/** Mutes the music and the ambience until unmuted. Not saved: Obsidian always starts unmuted. */
+	/** Mutes everything until unmuted. Not saved: Obsidian always starts unmuted. */
 	muted = false;
 	private metadataCache!: MetadataCache;
 	private saveSettingsSoon!: Debouncer<[], Promise<void>>;
-	/** One "Play playlist: ..." command per playlist */
-	private playlistCommands = new PlaylistCommands(this);
+	/** The commands of each category and playlist */
+	private dynamicCommands = new DynamicCommands(this);
+
+	get library(): Library {
+		return this.mixer.music.library;
+	}
+
+	get player(): Player {
+		return this.mixer.music.player;
+	}
+
+	/** The music's category, which always exists */
+	get music(): Category {
+		// eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+		return findCategory(this.settings, MUSIC_CATEGORY_ID)!;
+	}
 
 	async onload() {
 		const { settings, legacyIndex, changed } = migrateSettings(
@@ -76,8 +92,7 @@ export default class MinstrelPlugin extends Plugin {
 		this.saveSettingsSoon = debounce(() => this.saveSettings(), 500, true);
 
 		await this.loadMetadataCache(legacyIndex);
-		this.createMusicPlayer();
-		this.createAmbiencePlayer();
+		this.createMixer();
 		this.statusBar = this.addChild(
 			new StatusBarControls(this, this.addStatusBarItem())
 		);
@@ -91,7 +106,7 @@ export default class MinstrelPlugin extends Plugin {
 		// Wait for the vault to finish loading before reading it
 		this.app.workspace.onLayoutReady(async () => {
 			this.registerVaultEvents();
-			await this.restorePlayback();
+			await this.mixer.restore();
 		});
 	}
 
@@ -113,62 +128,21 @@ export default class MinstrelPlugin extends Plugin {
 		this.register(() => this.metadataCache.flush());
 	}
 
-	private createMusicPlayer() {
-		this.library = this.addChild(
-			new Library({
+	private createMixer() {
+		this.mixer = this.addChild(
+			new Mixer({
 				app: this.app,
 				settings: () => this.settings,
 				metadataCache: this.metadataCache,
-				getPlaylistId: () => this.settings.playlist,
-				role: "music",
+				getMasterVolume: () =>
+					this.muted ? 0 : this.settings.volume / 100,
+				saveSettings: () => this.saveSettings(),
+				requestSaveSettings: () => this.requestSaveSettings(),
+				onMusicTrackChanged: () => this.onMusicTrackChanged(),
 			})
 		);
-		this.player = this.addChild(
-			new Player({
-				app: this.app,
-				library: this.library,
-				isShuffled: () => this.settings.shuffle,
-				getVolume: () => this.getMusicVolume(),
-				getFadeDuration: () => this.settings.fadeDuration,
-				onTrackChanged: () => this.onTrackChanged(),
-			})
-		);
-		// Media keys and the system media overlay control the music, not the ambience
+		// Media keys and the system media overlay control the music only
 		this.addChild(new MediaSessionControls(this.player));
-	}
-
-	private createAmbiencePlayer() {
-		this.ambienceLibrary = this.addChild(
-			new Library({
-				app: this.app,
-				settings: () => this.settings,
-				metadataCache: this.metadataCache,
-				getPlaylistId: () => this.settings.ambiencePlaylist,
-				role: "ambience",
-			})
-		);
-		this.ambiencePlayer = this.addChild(
-			new Player({
-				app: this.app,
-				library: this.ambienceLibrary,
-				// Ambience always plays in random order, so long sessions don't hear the same sequence
-				isShuffled: () => true,
-				getVolume: () => this.getAmbienceVolume(),
-				getFadeDuration: () => this.settings.fadeDuration,
-				loopSingleTrack: true,
-				noticeSuffix: " (ambience)",
-			})
-		);
-		// Remember whether it's playing, whatever started or stopped it, to resume it with autoplay
-		this.register(
-			this.ambiencePlayer.status.subscribe(() => {
-				const { isPlaying } = this.ambiencePlayer;
-				if (this.settings.ambiencePlaying !== isPlaying) {
-					this.settings.ambiencePlaying = isPlaying;
-					this.saveSettingsSoon();
-				}
-			})
-		);
 	}
 
 	/**
@@ -185,30 +159,16 @@ export default class MinstrelPlugin extends Plugin {
 
 		this.addSettingTab(new MinstrelSettingsTab(this.app, this));
 		registerCommands(this);
-		this.playlistCommands.sync();
+		this.dynamicCommands.sync();
 
-		// ```minstrel code blocks become buttons that start a playlist and ambience
+		// ```minstrel code blocks become buttons that start playlists
 		this.registerMarkdownCodeBlockProcessor("minstrel", (source, el, ctx) => {
 			ctx.addChild(new SceneButton(this, el, source));
 		});
-		// obsidian://minstrel?playlist=Tavern&ambience=Market, for links, launchers and Stream Deck buttons
+		// obsidian://minstrel?music=Tavern&weather=Windy, for links, launchers and Stream Deck buttons
 		this.registerObsidianProtocolHandler("minstrel", (params) =>
 			handleMinstrelLink(this, params)
 		);
-	}
-
-	/**
-	 * Index both playlists, then load the track that was playing last time, and play if autoplay is on.
-	 */
-	private async restorePlayback() {
-		await Promise.all([
-			this.library.refresh("background"),
-			this.ambienceLibrary.refresh("background"),
-		]);
-
-		const { currentTrackPath, autoplay, ambiencePlaying } = this.settings;
-		this.player.restore(currentTrackPath, autoplay);
-		this.ambiencePlayer.restore(undefined, autoplay && ambiencePlaying);
 	}
 
 	onunload() {
@@ -217,16 +177,15 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * Keep the playlists in sync with the vault: music files added, removed, changed or moved in a playing
-	 * folder update the playlist a moment later, instead of re-scanning folders on a timer.
+	 * Keep the playlists in sync with the vault: music files added, removed, changed or moved in a selected
+	 * playlist's folders update it a moment later, instead of re-scanning folders on a timer.
 	 *
 	 * Called once the layout is ready: before that, the vault fires a create event for every file.
 	 */
 	private registerVaultEvents() {
 		const { vault } = this.app;
 		const notify = (file: TAbstractFile, ...paths: string[]) => {
-			this.library.onVaultChange(file, ...paths);
-			this.ambienceLibrary.onVaultChange(file, ...paths);
+			this.mixer.onVaultChange(file, ...paths);
 		};
 
 		this.registerEvent(vault.on("create", (file) => notify(file, file.path)));
@@ -246,146 +205,55 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * Switch to another playlist, index it, and start it from a random track (or the first, without shuffle).
-	 * @param playlistId a playlist's id, or "" for none
-	 * @param autoplay whether to start playing right away
+	 * Play a playlist in its category. The one that's already selected resumes instead of starting over.
+	 * @param playlistId a playlist of that category, or "" to turn the category off
 	 */
-	async changePlaylist(playlistId: string, autoplay = true) {
-		this.settings.playlist = playlistId;
-		this.saveSettings();
+	selectPlaylist(categoryId: string, playlistId: string) {
+		return this.mixer.get(categoryId)?.select(playlistId);
+	}
 
-		await this.library.refresh("switch");
+	/**
+	 * Play a playlist, in whichever category it belongs to.
+	 */
+	playPlaylist(playlistId: string) {
+		const playlist = findPlaylist(this.settings, playlistId);
+		return playlist && this.selectPlaylist(playlist.category, playlistId);
+	}
 
-		// The user may have picked yet another playlist while this one was indexing
-		if (this.settings.playlist === playlistId) {
-			this.player.startPlaylist(autoplay);
+	/**
+	 * Pause or resume a category. When it's off, asks which playlist to play.
+	 */
+	toggleCategory(categoryId: string) {
+		const category = findCategory(this.settings, categoryId);
+		if (category?.playlist) {
+			this.mixer.get(categoryId)?.player.togglePlay();
+		} else if (category) {
+			new PlaylistSuggestModal(this, category).open();
 		}
 	}
 
 	/**
-	 * Play a playlist picked from the status bar menu or the "Switch playlist" command.
-	 * Picking the playlist that's already selected resumes it instead of starting over.
-	 */
-	async selectPlaylist(playlistId: string) {
-		if (playlistId === this.settings.playlist) {
-			this.player.play();
-			return;
-		}
-		await this.changePlaylist(playlistId);
-	}
-
-	/**
-	 * Play a playlist as ambience under the music, or turn the ambience off.
-	 * @param playlistId a playlist's id, or "" for no ambience
-	 * @param autoplay whether to start playing right away
-	 */
-	async changeAmbience(playlistId: string, autoplay = true) {
-		this.settings.ambiencePlaylist = playlistId;
-		this.saveSettings();
-
-		if (!playlistId) {
-			await this.ambiencePlayer.stop();
-			// Only clear the list if no other ambience was picked during the fade
-			if (!this.settings.ambiencePlaylist) {
-				await this.ambienceLibrary.refresh("switch");
-			}
-			return;
-		}
-
-		await this.ambienceLibrary.refresh("switch");
-		if (this.settings.ambiencePlaylist === playlistId) {
-			this.ambiencePlayer.updateVolume();
-			this.ambiencePlayer.startPlaylist(autoplay);
-		}
-	}
-
-	/**
-	 * Play an ambience picked from the status bar menu or the "Switch ambience" command.
-	 * Picking the ambience that's already selected resumes it.
-	 */
-	selectAmbience(playlistId: string) {
-		if (playlistId && playlistId === this.settings.ambiencePlaylist) {
-			this.ambiencePlayer.play();
-			return;
-		}
-		this.changeAmbience(playlistId);
-	}
-
-	/**
-	 * Pause or resume the ambience. Without one, asks which playlist to play as ambience.
-	 */
-	toggleAmbience() {
-		if (!this.settings.ambiencePlaylist) {
-			new PlaylistSuggestModal(this, "ambience").open();
-			return;
-		}
-		this.ambiencePlayer.togglePlay();
-	}
-
-	/**
-	 * Start what a note button or link asks for: a playlist, an ambience, or both.
-	 * Names that don't match a playlist are reported in a notice.
+	 * Start what a note button or link asks for: a playlist in one or more categories.
+	 * Names that don't match are reported in a notice.
 	 */
 	playScene(scene: Scene) {
-		const missing: string[] = [];
-
-		if (scene.playlist) {
-			const playlist = findPlayablePlaylistByName(
-				this.settings,
-				scene.playlist
-			);
-			if (playlist) {
-				this.selectPlaylist(playlist.id);
-			} else {
-				missing.push(scene.playlist);
-			}
-		}
-
-		if (scene.ambience === null) {
-			this.changeAmbience("");
-		} else if (scene.ambience) {
-			const ambience = findPlayablePlaylistByName(
-				this.settings,
-				scene.ambience
-			);
-			if (ambience) {
-				this.selectAmbience(ambience.id);
-			} else {
-				missing.push(scene.ambience);
-			}
-		}
-
-		if (missing.length > 0) {
-			new Notice(`Minstrel: ${describeMissingPlaylists(missing)}`);
+		const { selection, problems } = resolveScene(this.settings, scene);
+		selection.forEach((playlistId, categoryId) =>
+			this.selectPlaylist(categoryId, playlistId)
+		);
+		if (problems.length > 0) {
+			new Notice(`Minstrel: ${problems.join(" ")}`);
 		}
 	}
 
 	/**
-	 * Re-index the selected playlist because the user asked to, with progress notices.
+	 * Re-index the selected playlists because the user asked to. Progress is reported for the music.
 	 */
 	reindexNow() {
-		return Promise.all([
-			this.library.refresh("manual"),
-			this.ambienceLibrary.refresh("background"),
-		]);
-	}
-
-	/**
-	 * A playlist's folders, subfolder option or volume were edited: update whichever player plays it.
-	 */
-	onPlaylistEdited(playlistId: string, foldersChanged: boolean) {
-		if (playlistId === this.settings.playlist) {
-			this.player.updateVolume();
-			if (foldersChanged) {
-				this.library.refresh("switch");
-			}
-		}
-		if (playlistId === this.settings.ambiencePlaylist) {
-			this.ambiencePlayer.updateVolume();
-			if (foldersChanged) {
-				this.ambienceLibrary.refresh("switch");
-			}
-		}
+		this.library.refresh("manual");
+		getBackgroundCategories(this.settings).forEach(({ id }) =>
+			this.mixer.get(id)?.library.refresh("background")
+		);
 	}
 
 	/**
@@ -404,16 +272,13 @@ export default class MinstrelPlugin extends Plugin {
 		if (renameFolderInPlaylists(this.settings, oldPath, newPath)) {
 			this.saveSettings();
 		}
-		this.player.renamePath(oldPath, newPath);
-		this.library.renamePath(oldPath, newPath);
-		this.ambiencePlayer.renamePath(oldPath, newPath);
-		this.ambienceLibrary.renamePath(oldPath, newPath);
+		this.mixer.renamePath(oldPath, newPath);
 	}
 
 	/**
-	 * Called by the player whenever a different track is loaded, or the loaded one is renamed.
+	 * Called whenever a different song of the music is loaded, or the loaded one is renamed.
 	 */
-	onTrackChanged() {
+	private onMusicTrackChanged() {
 		// The playlist is empty while it's still being indexed at startup: keep the saved track then
 		if (this.library.tracks.get().length > 0) {
 			this.settings.currentTrackPath = this.player.currentTrackPath;
@@ -423,46 +288,17 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * The music's volume (0 to 1): the master volume times the playlist's own volume.
-	 */
-	getMusicVolume(): number {
-		if (this.muted) {
-			return 0;
-		}
-		return (
-			(this.settings.volume / 100) *
-			getPlaylistVolumeFraction(this.settings, this.settings.playlist)
-		);
-	}
-
-	/**
-	 * The ambience's volume (0 to 1): the ambience volume times the playlist's own volume.
-	 */
-	getAmbienceVolume(): number {
-		if (this.muted) {
-			return 0;
-		}
-		return (
-			(this.settings.ambienceVolume / 100) *
-			getPlaylistVolumeFraction(this.settings, this.settings.ambiencePlaylist)
-		);
-	}
-
-	/**
+	 * Set the volume of everything.
 	 * @param volume 0 to 100
 	 */
 	setVolume(volume: number) {
 		this.settings.volume = clampVolume(volume, this.settings.volume);
 		// Turning the volume up unmutes, like on any media player
-		if (this.muted && this.settings.volume > 0) {
+		if (this.settings.volume > 0) {
 			this.muted = false;
-			this.ambiencePlayer.updateVolume();
 		}
-		this.player.updateVolume();
+		this.onVolumeChanged();
 		this.statusBar.showVolume();
-		this.publishSettings();
-		// Dragging the slider changes the volume many times a second: don't write each one to disk
-		this.saveSettingsSoon();
 	}
 
 	changeVolume(delta: number) {
@@ -471,29 +307,38 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
+	 * Set the volume of one category, relative to the volume of everything.
 	 * @param volume 0 to 100
-	 * @param notify whether to show the new volume in a notice, for commands
 	 */
-	setAmbienceVolume(volume: number, notify = false) {
-		this.settings.ambienceVolume = clampVolume(
-			volume,
-			this.settings.ambienceVolume
-		);
-		this.ambiencePlayer.updateVolume();
-		this.publishSettings();
-		this.saveSettingsSoon();
-		if (notify) {
+	setCategoryVolume(categoryId: string, volume: number) {
+		const category = findCategory(this.settings, categoryId);
+		if (category) {
+			category.volume = clampVolume(volume, category.volume);
+			this.onVolumeChanged();
+		}
+	}
+
+	changeCategoryVolume(categoryId: string, delta: number) {
+		const category = findCategory(this.settings, categoryId);
+		if (category) {
+			this.setCategoryVolume(categoryId, category.volume + delta);
 			new Notice(
-				`Minstrel: Ambience volume ${this.settings.ambienceVolume}%`,
+				`Minstrel: ${category.name} volume ${category.volume}%`,
 				1000
 			);
 		}
 	}
 
+	private onVolumeChanged() {
+		this.mixer.updateVolume();
+		this.publishSettings();
+		// Dragging a slider changes the volume many times a second: don't write each one to disk
+		this.saveSettingsSoon();
+	}
+
 	setMuted(muted: boolean) {
 		this.muted = muted;
-		this.player.updateVolume();
-		this.ambiencePlayer.updateVolume();
+		this.mixer.updateVolume();
 		this.statusBar.showVolume();
 	}
 
@@ -542,8 +387,8 @@ export default class MinstrelPlugin extends Plugin {
 	 */
 	async saveSettings() {
 		this.publishSettings();
-		// Playlists may have been added, renamed or removed
-		this.playlistCommands.sync();
+		// Categories and playlists may have been added, renamed or removed
+		this.dynamicCommands.sync();
 		await this.saveData(this.settings);
 	}
 }

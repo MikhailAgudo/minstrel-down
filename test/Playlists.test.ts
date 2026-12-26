@@ -3,53 +3,47 @@ import {
 	clampVolume,
 	createPlaylist,
 	findPlaylist,
-	findPlayablePlaylistByName,
 	findPlaylistByName,
 	getFallbackPlaylistId,
 	getPlayablePlaylists,
+	getPlayablePlaylistsIn,
 	getPlaylistFolders,
 	getPlaylistVolumeFraction,
-	isValidPlaylistId,
+	isSelectable,
 	renameFolderInPlaylists,
 	sortPlaylistsByName,
 } from "src/Playlists";
 import { isPathInFolder, movePath } from "src/Utils/paths";
 
 const makeSettings = () => ({
-	playlist: "a",
 	playlists: [
 		createPlaylist("a", "Tavern", ["Music/Tavern"]),
 		createPlaylist("b", "B", [" "]),
 		{ ...createPlaylist("c", "C", ["Music", "Ambience/Rain", "Music "]), volume: 40 },
+		createPlaylist("d", "Windy", ["Audio/Windy"], "weather"),
 	],
 });
 
 describe("playlists", () => {
 	it("finds playlists and their folders", () => {
 		const settings = makeSettings();
-		expect(findPlaylist(settings)?.name).toBe("Tavern");
-		expect(getPlaylistFolders(settings)).toEqual(["Music/Tavern"]);
+		expect(findPlaylist(settings, "a")?.name).toBe("Tavern");
+		expect(getPlaylistFolders(settings, "a")).toEqual(["Music/Tavern"]);
 		// Trimmed, without duplicates
 		expect(getPlaylistFolders(settings, "c")).toEqual(["Music", "Ambience/Rain"]);
 		expect(getPlaylistFolders(settings, "b")).toEqual([]);
 		expect(getPlaylistFolders(settings, "missing")).toEqual([]);
-		expect(getPlayablePlaylists(settings).map((p) => p.id)).toEqual(["a", "c"]);
+		expect(getPlayablePlaylists(settings).map((p) => p.id)).toEqual(["a", "c", "d"]);
+		expect(getPlayablePlaylistsIn(settings, "music").map((p) => p.id)).toEqual(["a", "c"]);
+		expect(getPlayablePlaylistsIn(settings, "weather").map((p) => p.id)).toEqual(["d"]);
 	});
 
 	it("finds playlists by name, ignoring case, or by id", () => {
-		const settings = makeSettings();
-		expect(findPlaylistByName(settings, " tavern ")?.id).toBe("a");
-		expect(findPlaylistByName(settings, "c")?.id).toBe("c");
-		expect(findPlaylistByName(settings, "nope")).toBeUndefined();
-		expect(findPlaylistByName(settings, "")).toBeUndefined();
-	});
-
-	it("only finds playable playlists by name for scenes", () => {
-		const settings = makeSettings();
-		expect(findPlayablePlaylistByName(settings, "Tavern")?.id).toBe("a");
-		// "B" has no folder
-		expect(findPlaylistByName(settings, "B")?.id).toBe("b");
-		expect(findPlayablePlaylistByName(settings, "B")).toBeUndefined();
+		const { playlists } = makeSettings();
+		expect(findPlaylistByName(playlists, " tavern ")?.id).toBe("a");
+		expect(findPlaylistByName(playlists, "c")?.id).toBe("c");
+		expect(findPlaylistByName(playlists, "nope")).toBeUndefined();
+		expect(findPlaylistByName(playlists, "")).toBeUndefined();
 	});
 
 	it("knows each playlist's volume", () => {
@@ -62,12 +56,15 @@ describe("playlists", () => {
 		expect(clampVolume(NaN, 25)).toBe(25);
 	});
 
-	it("knows which playlists can be played", () => {
+	it("knows which playlists can be selected in a category", () => {
 		const settings = makeSettings();
-		expect(isValidPlaylistId(settings, "a")).toBe(true);
+		expect(isSelectable(settings, "music", "a")).toBe(true);
 		// No folder
-		expect(isValidPlaylistId(settings, "b")).toBe(false);
-		expect(isValidPlaylistId(settings, "")).toBe(false);
+		expect(isSelectable(settings, "music", "b")).toBe(false);
+		expect(isSelectable(settings, "music", "")).toBe(false);
+		// In another category
+		expect(isSelectable(settings, "music", "d")).toBe(false);
+		expect(isSelectable(settings, "weather", "d")).toBe(true);
 	});
 
 	it("sorts playlists by name for menus, without changing the original order", () => {
@@ -85,10 +82,11 @@ describe("playlists", () => {
 		expect(playlists.map((p) => p.name)).toEqual(names);
 	});
 
-	it("falls back to the first playlist with a folder, or none", () => {
+	it("falls back to the first music playlist with a folder, and to nothing in other categories", () => {
 		const settings = makeSettings();
-		expect(getFallbackPlaylistId(settings)).toBe("a");
-		expect(getFallbackPlaylistId({ ...settings, playlists: [] })).toBe("");
+		expect(getFallbackPlaylistId(settings, "music")).toBe("a");
+		expect(getFallbackPlaylistId({ playlists: [] }, "music")).toBe("");
+		expect(getFallbackPlaylistId(settings, "weather")).toBe("");
 	});
 });
 

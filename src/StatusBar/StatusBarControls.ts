@@ -1,16 +1,17 @@
 import { Component, Menu, setIcon } from "obsidian";
 import type MinstrelPlugin from "main";
+import { getBackgroundCategories } from "src/Categories";
 import {
 	findPlaylist,
-	getPlayablePlaylists,
+	getPlayablePlaylistsIn,
 	sortPlaylistsByName,
 } from "src/Playlists";
 import { PLAYER_STATE } from "src/Types/Enums";
-import { PlayerStatus } from "src/Types/Interfaces";
+import { Category, PlayerStatus } from "src/Types/Interfaces";
 
 /**
- * The mini player in the status bar: playback buttons, playlist and ambience pickers, now playing text and
- * volume.
+ * The mini player in the status bar: playback buttons, a menu for the music and one for the other categories,
+ * now playing text and volume.
  */
 export default class StatusBarControls extends Component {
 	private plugin: MinstrelPlugin;
@@ -18,7 +19,7 @@ export default class StatusBarControls extends Component {
 	private playButton: HTMLButtonElement;
 	private pauseButton: HTMLButtonElement;
 	private playlistButton: HTMLButtonElement;
-	private ambienceButton: HTMLButtonElement;
+	private backgroundButton: HTMLButtonElement;
 	private nowPlayingRoot: HTMLDivElement;
 	private nowPlaying: HTMLDivElement;
 	private volumeIcons: HTMLDivElement;
@@ -62,12 +63,12 @@ export default class StatusBarControls extends Component {
 		);
 		this.playlistButton.onclick = (event) => this.showPlaylistMenu(event);
 
-		this.ambienceButton = this.createButton(
+		this.backgroundButton = this.createButton(
 			"wind",
-			"Ambience",
-			"minstrel-statusbar-ambiencebutton"
+			"Background",
+			"minstrel-statusbar-backgroundbutton"
 		);
-		this.ambienceButton.onclick = (event) => this.showAmbienceMenu(event);
+		this.backgroundButton.onclick = (event) => this.showBackgroundMenu(event);
 
 		this.nowPlayingRoot = containerEl.createDiv({
 			cls: "minstrel-statusbar-nowplaying",
@@ -88,7 +89,7 @@ export default class StatusBarControls extends Component {
 		setIcon(this.volumeHighIcon, "volume-2");
 
 		this.volumeSlider = containerEl.createEl("input", {
-			attr: { type: "range", min: 0, max: 100, "aria-label": "Music volume" },
+			attr: { type: "range", min: 0, max: 100, "aria-label": "Volume" },
 		});
 	}
 
@@ -106,20 +107,18 @@ export default class StatusBarControls extends Component {
 			)
 		);
 		this.register(
-			this.plugin.ambiencePlayer.status.subscribe(() =>
-				this.showAmbience()
-			)
+			this.plugin.mixer.playing.subscribe(() => this.showBackground())
 		);
 		this.register(
 			this.plugin.settingsStore.subscribe(() => {
-				// Playlists may have been renamed
+				// Categories and playlists may have been switched or renamed
 				this.showPlaylist();
-				this.showAmbience();
+				this.showBackground();
 			})
 		);
 
 		this.showStatus(this.plugin.player.status.get());
-		this.showAmbience();
+		this.showBackground();
 		this.updateLayout();
 		this.showVolume();
 	}
@@ -152,87 +151,62 @@ export default class StatusBarControls extends Component {
 	}
 
 	/**
-	 * Show the playlists in a menu at the button, with the playing one checked.
+	 * Show the music playlists in a menu at the button, with the playing one checked.
 	 */
 	private showPlaylistMenu(event: MouseEvent) {
-		const { settings } = this.plugin;
+		const { music } = this.plugin;
 		const menu = new Menu();
-
-		const hasPlaylists = this.addPlaylistItems(
-			menu,
-			settings.playlist,
-			(playlistId) => this.plugin.selectPlaylist(playlistId)
-		);
+		const hasPlaylists = this.addPlaylistItems(menu, music);
+		if (hasPlaylists) {
+			menu.addSeparator();
+		}
 		this.addSettingsItem(
 			menu,
 			hasPlaylists ? "Edit playlists..." : "Add a playlist..."
 		);
-
 		menu.showAtMouseEvent(event);
 	}
 
 	/**
-	 * Show the playlists that can play as ambience, with the current one checked, and a way to turn it off.
+	 * Show every other category with its playlists, the playing ones checked, and a way to turn each off.
 	 */
-	private showAmbienceMenu(event: MouseEvent) {
-		const { settings, ambiencePlayer } = this.plugin;
+	private showBackgroundMenu(event: MouseEvent) {
 		const menu = new Menu();
-
-		if (settings.ambiencePlaylist) {
-			const isPlaying = ambiencePlayer.isPlaying;
+		getBackgroundCategories(this.plugin.settings).forEach((category) => {
+			menu.addItem((item) => item.setTitle(category.name).setIsLabel(true));
+			const hasPlaylists = this.addPlaylistItems(menu, category);
 			menu.addItem((item) =>
-				item
-					.setTitle(isPlaying ? "Pause ambience" : "Play ambience")
-					.setIcon(isPlaying ? "pause" : "play")
-					.onClick(() =>
-						isPlaying ? ambiencePlayer.pause() : ambiencePlayer.play()
-					)
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle("Turn off ambience")
-					.setIcon("square")
-					.onClick(() => this.plugin.changeAmbience(""))
+				hasPlaylists
+					? item
+							.setTitle("Off")
+							.setChecked(!category.playlist)
+							.onClick(() => this.plugin.selectPlaylist(category.id, ""))
+					: item.setTitle("No playlists yet").setDisabled(true)
 			);
 			menu.addSeparator();
-		}
-
-		const hasPlaylists = this.addPlaylistItems(
-			menu,
-			settings.ambiencePlaylist,
-			(playlistId) => this.plugin.selectAmbience(playlistId)
-		);
-		this.addSettingsItem(
-			menu,
-			hasPlaylists ? "Ambience settings..." : "Add a playlist..."
-		);
-
+		});
+		this.addSettingsItem(menu, "Edit categories...");
 		menu.showAtMouseEvent(event);
 	}
 
 	/**
-	 * Adds one item per playable playlist, in alphabetical order with the selected one checked, then a separator.
+	 * Adds one item per playable playlist of a category, in alphabetical order with the selected one checked.
 	 * @returns whether there was any playlist to add
 	 */
-	private addPlaylistItems(
-		menu: Menu,
-		selectedId: string,
-		onPick: (playlistId: string) => void
-	): boolean {
+	private addPlaylistItems(menu: Menu, category: Category): boolean {
 		const playlists = sortPlaylistsByName(
-			getPlayablePlaylists(this.plugin.settings)
+			getPlayablePlaylistsIn(this.plugin.settings, category.id)
 		);
 		playlists.forEach((playlist) => {
 			menu.addItem((item) =>
 				item
 					.setTitle(playlist.name)
-					.setChecked(playlist.id === selectedId)
-					.onClick(() => onPick(playlist.id))
+					.setChecked(playlist.id === category.playlist)
+					.onClick(() =>
+						this.plugin.selectPlaylist(category.id, playlist.id)
+					)
 			);
 		});
-		if (playlists.length > 0) {
-			menu.addSeparator();
-		}
 		return playlists.length > 0;
 	}
 
@@ -246,18 +220,29 @@ export default class StatusBarControls extends Component {
 		);
 	}
 
-	private showAmbience() {
-		const { settings, ambiencePlayer } = this.plugin;
-		const ambience = settings.ambiencePlaylist
-			? findPlaylist(settings, settings.ambiencePlaylist)
-			: undefined;
-		const isPlaying = Boolean(ambience) && ambiencePlayer.isPlaying;
-		this.ambienceButton.toggleClass("is-active", isPlaying);
-		this.ambienceButton.setAttr(
+	/**
+	 * Highlight the button while anything plays under the music. Its tooltip lists what's selected.
+	 */
+	private showBackground() {
+		const { settings, mixer } = this.plugin;
+		const playing = mixer.playing.get();
+		const categories = getBackgroundCategories(settings);
+		this.backgroundButton.toggleClass(
+			"is-active",
+			categories.some(({ id }) => playing.includes(id))
+		);
+
+		const lines = categories
+			.filter((category) => category.playlist)
+			.map(({ id, name, playlist }) => {
+				const playlistName = findPlaylist(settings, playlist)?.name;
+				return `${name}: ${playlistName}${
+					playing.includes(id) ? "" : " (paused)"
+				}`;
+			});
+		this.backgroundButton.setAttr(
 			"aria-label",
-			ambience
-				? `Ambience: ${ambience.name}${isPlaying ? "" : " (paused)"}`
-				: "Ambience: off"
+			lines.length > 0 ? lines.join("\n") : "Background: off"
 		);
 	}
 
@@ -277,7 +262,10 @@ export default class StatusBarControls extends Component {
 	 * The playlist button's tooltip shows the playlist and song, which matters most in compact mode.
 	 */
 	private showPlaylist() {
-		const playlistName = findPlaylist(this.plugin.settings)?.name;
+		const playlistName = findPlaylist(
+			this.plugin.settings,
+			this.plugin.music.playlist
+		)?.name;
 		this.playlistButton.setAttr(
 			"aria-label",
 			[

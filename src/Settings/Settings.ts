@@ -1,18 +1,41 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import {
+	App,
+	ButtonComponent,
+	ExtraButtonComponent,
+	Menu,
+	PluginSettingTab,
+	Setting,
+} from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 import type MinstrelPlugin from "main";
+import { getCategoryNameProblem, isMusicCategory } from "src/Categories";
+import CategoryModal, {
+	CategoryModalResult,
+} from "src/CategoryModal/CategoryModal";
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
 import EditPlaylistModal from "src/EditPlaylistModal/EditPlaylistModal";
+import { cleanFolders, createPlaylist, hasFolders } from "src/Playlists";
 import {
-	cleanFolders,
-	createPlaylist,
-	getFallbackPlaylistId,
-	getPlayablePlaylists,
-	hasFolders,
-} from "src/Playlists";
+	addCategory,
+	addPlaylists,
+	removeCategory,
+	removePlaylist,
+	renameCategory,
+	savePlaylist,
+} from "src/Settings/edits";
 import { MAX_FADE_DURATION } from "src/Settings/settingsData";
-import { Playlist } from "src/Types/Interfaces";
+import { Category, Playlist } from "src/Types/Interfaces";
 import { addLabeledSlider } from "src/Utils/settingControls";
+
+/** One playlist per subfolder, named after it */
+function createSubfolderPlaylists(
+	subfolders: CategoryModalResult["subfolders"],
+	categoryId: string
+): Playlist[] {
+	return subfolders.map(({ name, path }) =>
+		createPlaylist(uuidv4(), name, [path], categoryId)
+	);
+}
 
 /**
  * "Folders: Music/Tavern, Music/Inn (top level only) · Volume 80%"
@@ -42,83 +65,268 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 
-		this.displayPlaylists(containerEl);
-		this.displayAmbience(containerEl);
+		this.displayCategories(containerEl);
 		this.displayPlayback(containerEl);
 		this.displayStatusBar(containerEl);
 	}
 
 	/**
-	 * The playlists, each with Play, Edit and Remove buttons, and a button to add one.
+	 * Every category with its playlists, and a button to add a category.
 	 */
-	private displayPlaylists(containerEl: HTMLElement) {
-		const { settings } = this.plugin;
-
-		new Setting(containerEl).setName("Playlists").setHeading();
+	private displayCategories(containerEl: HTMLElement) {
+		new Setting(containerEl).setName("Categories").setHeading();
 		containerEl.createEl("p", {
 			cls: "setting-item-description",
-			text: "Each playlist plays the music files in one or more folders of your vault. Switch playlists from the status bar, with the \"Switch playlist\" command, or with a \"Play playlist\" command (one per playlist, so each can have a hotkey).",
+			text: "Each category plays one playlist at a time, and all categories play together: music with rain and a busy street under it, for example. Each playlist plays the music files in one or more folders of your vault.",
 		});
 
-		settings.playlists.forEach((playlist, index) => {
-			const isSelected = playlist.id === settings.playlist;
-			const isAmbience = playlist.id === settings.ambiencePlaylist;
-			const status = [isSelected ? "selected" : "", isAmbience ? "ambience" : ""]
-				.filter(Boolean)
-				.join(", ");
-			new Setting(containerEl)
-				.setName(status ? `${playlist.name} (${status})` : playlist.name)
-				.setDesc(describePlaylist(playlist))
-				.addButton((component) => {
-					component.setButtonText("Play");
-					// A playlist without folders (from an older version) has nothing to play until edited
-					component.setDisabled(!hasFolders(playlist));
-					component.onClick(async () => {
-						await this.plugin.selectPlaylist(playlist.id);
-						this.display();
-					});
-				})
-				.addButton((component) => {
-					component.setButtonText("Edit");
-					component.onClick(() => {
-						new EditPlaylistModal(this.app, {
-							playlist,
-							isNew: false,
-							otherNames: this.otherPlaylistNames(playlist.id),
-							onSave: (editedPlaylist) =>
-								this.saveEditedPlaylist(index, editedPlaylist),
-						}).open();
-					});
-				})
-				.addButton((component) => {
-					component.setButtonText("Remove");
-					component.setClass("mod-warning");
-					component.onClick(() => {
-						new ConfirmModal(
-							this.app,
-							() => this.removePlaylist(index),
-							"Remove playlist",
-							`This will remove your playlist "${playlist.name}". The music files stay in your vault. Are you sure?`,
-							"Remove"
-						).open();
-					});
-				});
-		});
+		this.plugin.settings.categories.forEach((category) =>
+			this.displayCategory(
+				containerEl.createDiv({ cls: "minstrel-category" }),
+				category
+			)
+		);
 
-		new Setting(containerEl).addButton((component) => {
+		new Setting(containerEl).addButton((component) =>
 			component
-				.setButtonText("Add playlist")
+				.setButtonText("Add category")
 				.setCta()
-				.onClick(() => {
-					new EditPlaylistModal(this.app, {
-						playlist: createPlaylist(uuidv4()),
-						isNew: true,
-						otherNames: this.otherPlaylistNames(),
-						onSave: (playlist) => this.addPlaylist(playlist),
-					}).open();
-				});
-		});
+				.onClick(() => this.openAddCategoryModal())
+		);
+	}
 
+	private displayCategory(containerEl: HTMLElement, category: Category) {
+		const { settings } = this.plugin;
+		const isMusic = isMusicCategory(category);
+		const playlists = settings.playlists.filter(
+			(playlist) => playlist.category === category.id
+		);
+
+		const heading = new Setting(containerEl)
+			.setName(category.name)
+			.setHeading();
+		addLabeledSlider(heading, {
+			min: 0,
+			max: 100,
+			step: 1,
+			value: category.volume,
+			format: (volume) => `${volume}%`,
+			onChange: (volume) =>
+				this.plugin.setCategoryVolume(category.id, volume),
+		});
+		heading.addExtraButton((component) =>
+			component
+				.setIcon("pencil")
+				.setTooltip("Rename category")
+				.onClick(() => this.openRenameCategoryModal(category))
+		);
+		if (!isMusic) {
+			heading.addExtraButton((component) =>
+				component
+					.setIcon("trash-2")
+					.setTooltip("Remove category")
+					.onClick(() =>
+						this.confirmRemoveCategory(category, playlists.length)
+					)
+			);
+		}
+
+		playlists.forEach((playlist) =>
+			this.displayPlaylist(containerEl, category, playlist)
+		);
+
+		new Setting(containerEl)
+			.setDesc(playlists.length === 0 ? "No playlists yet." : "")
+			.addButton((component) =>
+				component
+					.setButtonText("Add playlist")
+					.onClick(() =>
+						this.openPlaylistModal(
+							createPlaylist(uuidv4(), "", [], category.id),
+							true
+						)
+					)
+			)
+			.addButton((component) =>
+				component
+					.setButtonText("Add from folder")
+					.onClick(() => this.openFillCategoryModal(category, playlists))
+			);
+	}
+
+	/**
+	 * One playlist, with buttons to play, edit, move and remove it.
+	 */
+	private displayPlaylist(
+		containerEl: HTMLElement,
+		category: Category,
+		playlist: Playlist
+	) {
+		const isSelected = playlist.id === category.playlist;
+		const setting = new Setting(containerEl)
+			.setName(isSelected ? `${playlist.name} (selected)` : playlist.name)
+			.setDesc(describePlaylist(playlist))
+			.addButton((component) =>
+				this.setupPlayButton(component, category, playlist)
+			)
+			.addButton((component) =>
+				component
+					.setButtonText("Edit")
+					.onClick(() => this.openPlaylistModal(playlist, false))
+			);
+
+		if (this.plugin.settings.categories.length > 1) {
+			setting.addExtraButton((component) =>
+				component
+					.setIcon("folder-input")
+					.setTooltip("Move to another category")
+					.onClick(() => this.showMoveMenu(component, playlist))
+			);
+		}
+		setting.addExtraButton((component) =>
+			component
+				.setIcon("trash-2")
+				.setTooltip("Remove playlist")
+				.onClick(() => {
+					new ConfirmModal(
+						this.app,
+						() => this.apply(removePlaylist(this.plugin, playlist.id)),
+						"Remove playlist",
+						`This will remove your playlist "${playlist.name}". The music files stay in your vault. Are you sure?`,
+						"Remove"
+					).open();
+				})
+		);
+	}
+
+	/**
+	 * "Play", or "Turn off" for the playlist that's playing in a category other than the music.
+	 */
+	private setupPlayButton(
+		component: ButtonComponent,
+		category: Category,
+		playlist: Playlist
+	) {
+		const isOn =
+			!isMusicCategory(category) &&
+			playlist.id === category.playlist &&
+			this.plugin.mixer.playing.get().includes(category.id);
+		component
+			.setButtonText(isOn ? "Turn off" : "Play")
+			// A playlist without folders (from an older version) has nothing to play until edited
+			.setDisabled(!hasFolders(playlist))
+			.onClick(() =>
+				this.apply(
+					this.plugin.selectPlaylist(category.id, isOn ? "" : playlist.id)
+				)
+			);
+	}
+
+	/**
+	 * The other categories, in a menu under the button that was clicked.
+	 */
+	private showMoveMenu(button: ExtraButtonComponent, playlist: Playlist) {
+		const menu = new Menu();
+		this.plugin.settings.categories
+			.filter(({ id }) => id !== playlist.category)
+			.forEach(({ id, name }) =>
+				menu.addItem((item) =>
+					item
+						.setTitle(`Move to ${name}`)
+						.onClick(() =>
+							this.apply(
+								savePlaylist(this.plugin, { ...playlist, category: id })
+							)
+						)
+				)
+			);
+		const { left, bottom } = button.extraSettingsEl.getBoundingClientRect();
+		menu.showAtPosition({ x: left, y: bottom });
+	}
+
+	private openPlaylistModal(playlist: Playlist, isNew: boolean) {
+		const { categories, playlists } = this.plugin.settings;
+		new EditPlaylistModal(this.app, {
+			playlist,
+			isNew,
+			categories,
+			otherPlaylists: playlists.filter(({ id }) => id !== playlist.id),
+			onSave: (edited) =>
+				this.apply(
+					isNew
+						? addPlaylists(this.plugin, [edited])
+						: savePlaylist(this.plugin, edited)
+				),
+		}).open();
+	}
+
+	private openAddCategoryModal() {
+		new CategoryModal(this.app, {
+			title: "Add category",
+			saveText: "Add category",
+			name: "",
+			getNameProblem: (name) =>
+				getCategoryNameProblem(this.plugin.settings, name),
+			folder: { isRequired: false, playlists: [] },
+			onSave: ({ name, subfolders }) =>
+				this.apply(
+					addCategory(this.plugin, name, (categoryId) =>
+						createSubfolderPlaylists(subfolders, categoryId)
+					)
+				),
+		}).open();
+	}
+
+	private openRenameCategoryModal(category: Category) {
+		new CategoryModal(this.app, {
+			title: "Rename category",
+			saveText: "Save",
+			name: category.name,
+			getNameProblem: (name) =>
+				getCategoryNameProblem(this.plugin.settings, name, category.id),
+			onSave: ({ name }) =>
+				this.apply(renameCategory(this.plugin, category.id, name)),
+		}).open();
+	}
+
+	private openFillCategoryModal(category: Category, playlists: Playlist[]) {
+		new CategoryModal(this.app, {
+			title: `Add playlists to ${category.name}`,
+			saveText: "Add playlists",
+			folder: { isRequired: true, playlists },
+			onSave: ({ subfolders }) =>
+				this.apply(
+					addPlaylists(
+						this.plugin,
+						createSubfolderPlaylists(subfolders, category.id)
+					)
+				),
+		}).open();
+	}
+
+	private confirmRemoveCategory(category: Category, playlistCount: number) {
+		let playlists = "";
+		if (playlistCount > 0) {
+			playlists =
+				playlistCount === 1
+					? " and its playlist"
+					: ` and its ${playlistCount} playlists`;
+		}
+		new ConfirmModal(
+			this.app,
+			() => this.apply(removeCategory(this.plugin, category.id)),
+			"Remove category",
+			`This will remove the category "${category.name}"${playlists}. The music files stay in your vault. Are you sure?`,
+			"Remove"
+		).open();
+	}
+
+	/**
+	 * Show the settings again once a change is made.
+	 */
+	private async apply(change: Promise<void> | undefined) {
+		await change;
+		this.display();
 	}
 
 	/**
@@ -154,7 +362,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 			new Setting(containerEl)
 				.setName("Fade")
 				.setDesc(
-					"Fade the music and ambience out and in when skipping, switching playlists, pausing and playing. Set to 0 to turn fading off."
+					"Fade out and in when skipping, switching playlists, pausing and playing. Set to 0 to turn fading off."
 				),
 			{
 				min: 0,
@@ -223,95 +431,5 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					this.plugin.saveSettings();
 				});
 			});
-	}
-
-	/**
-	 * Ambience: a second playlist that loops under the music, with its own volume.
-	 */
-	private displayAmbience(containerEl: HTMLElement) {
-		const { settings } = this.plugin;
-
-		new Setting(containerEl).setName("Ambience").setHeading();
-		containerEl.createEl("p", {
-			cls: "setting-item-description",
-			text: "Play a second playlist under the music, such as rain or market noise. It loops in random order with its own volume. Switch it from the status bar, with the \"Switch ambience\" command, or with a note button.",
-		});
-
-		new Setting(containerEl)
-			.setName("Ambience playlist")
-			.addDropdown((component) => {
-				component.addOption("", "Off");
-				getPlayablePlaylists(settings).forEach((playlist) =>
-					component.addOption(playlist.id, playlist.name)
-				);
-				component.setValue(settings.ambiencePlaylist);
-				component.onChange(async (value) => {
-					// Picked here, it's loaded but only plays when the user asks
-					await this.plugin.changeAmbience(
-						value,
-						this.plugin.ambiencePlayer.isPlaying
-					);
-					this.display();
-				});
-			});
-
-		addLabeledSlider(new Setting(containerEl).setName("Ambience volume"), {
-			min: 0,
-			max: 100,
-			step: 1,
-			value: settings.ambienceVolume,
-			format: (volume) => `${volume}%`,
-			onChange: (volume) => this.plugin.setAmbienceVolume(volume),
-		});
-	}
-
-	private otherPlaylistNames(exceptId?: string): string[] {
-		return this.plugin.settings.playlists
-			.filter((playlist) => playlist.id !== exceptId)
-			.map((playlist) => playlist.name);
-	}
-
-	private async addPlaylist(playlist: Playlist) {
-		const { settings } = this.plugin;
-		settings.playlists.push(playlist);
-		await this.plugin.saveSettings();
-
-		// The first playlist becomes the selected one, loaded but not playing
-		if (!settings.playlist) {
-			await this.plugin.changePlaylist(playlist.id, false);
-		}
-		this.display();
-	}
-
-	private async saveEditedPlaylist(index: number, playlist: Playlist) {
-		const { settings } = this.plugin;
-		const previous = settings.playlists[index];
-		const foldersChanged =
-			previous.includeSubfolders !== playlist.includeSubfolders ||
-			previous.folders.join("\n") !== playlist.folders.join("\n");
-		settings.playlists[index] = playlist;
-		await this.plugin.saveSettings();
-		this.display();
-
-		// Pick up the new folders' songs and the new volume if this playlist is playing
-		this.plugin.onPlaylistEdited(playlist.id, foldersChanged);
-	}
-
-	private async removePlaylist(index: number) {
-		const { settings } = this.plugin;
-		const [removed] = settings.playlists.splice(index, 1);
-		await this.plugin.saveSettings();
-
-		if (settings.playlist === removed.id) {
-			// Switch to another playlist, but don't start playing it unasked
-			await this.plugin.changePlaylist(
-				getFallbackPlaylistId(settings),
-				false
-			);
-		}
-		if (settings.ambiencePlaylist === removed.id) {
-			await this.plugin.changeAmbience("");
-		}
-		this.display();
 	}
 }

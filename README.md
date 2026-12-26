@@ -1,21 +1,21 @@
 # Minstrel
 
-Minstrel is an [Obsidian](https://obsidian.md) plugin that plays music files stored in your vault. Each playlist is one or more folders, and you can switch playlists from the status bar, a hotkey or a button in a note while you write. It was made to set the mood during tabletop RPG sessions: switch from tavern music to battle music without leaving your notes, with rain or market noise playing underneath.
+Minstrel is an [Obsidian](https://obsidian.md) plugin that plays music files stored in your vault. Each playlist is one or more folders, and you can switch playlists from the status bar, a hotkey or a button in a note while you write. It was made to set the mood during tabletop RPG sessions: switch from tavern music to battle music without leaving your notes, with rain and market noise playing underneath.
 
 Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-soundscapes) by Andrew McGivery. Instead of streaming from YouTube, it plays local files from your vault.
 
 ## Features
 
 - **Playlists from folders.** Each playlist plays the music files in one or more folders, with or without their subfolders, at its own volume. Supported formats are MP3, FLAC, OGG, Opus, M4A, AAC, WAV and WebM.
-- **Ambience.** A second playlist can play under the music, such as rain, wind or a busy market, looping in random order with its own volume. A playlist of a single file loops without a gap.
-- **Note buttons and links.** A `minstrel` code block in a note becomes a button that starts a playlist, an ambience, or both. `obsidian://minstrel` links do the same from anywhere, such as a Stream Deck or a launcher.
-- **Fades.** The music and ambience fade out and in when you skip, switch playlists, pause or play. The length is a setting; 0 turns it off.
+- **Categories that play together.** Next to the music, make categories such as Weather, Surroundings or Creatures. Each plays one of its playlists at a time, in random order and with its own volume, and all of them play at once: tavern music, with light rain and a busy street under it. A background playlist of a single file loops without a gap.
+- **Note buttons and links.** A `minstrel` code block in a note becomes a button that starts a playlist in one or more categories. `obsidian://minstrel` links do the same from anywhere, such as a Stream Deck or a launcher.
+- **Fades.** Sounds fade out and in when you skip, switch playlists, pause or play. The length is a setting; 0 turns it off.
 - **Media keys.** Keyboard media keys, headset buttons and the system's media overlay control the music and show what's playing.
 - **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs (or half the playlist, for playlists under 20 songs), and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
-- **Status bar player.** Play, pause, skip, pick a playlist or ambience, see what's playing, change the volume and mute from the status bar. A compact mode shows only the buttons.
-- **Song list.** Every song of the playing playlist, with search and a seek bar. Open it from the music ribbon icon or the "Open song list" command.
+- **Status bar player.** Play, pause and skip the music, pick a playlist for any category, see what's playing, change the volume and mute from the status bar. A compact mode shows only the buttons.
+- **Song list.** Every song of the selected music playlist, with search and a seek bar. Open it from the music ribbon icon or the "Open song list" command.
 - **Stays in sync.** Playlists update by themselves when you add, remove, rename or move music files and folders in the vault.
-- **Commands.** Every action can be bound to a hotkey: play/pause, next and previous track, switch playlist, toggle shuffle, open song list, volume up and down, mute, switch ambience, play/pause ambience, turn off ambience, ambience volume up and down, and one "Play playlist: <name>" command per playlist.
+- **Commands.** Every action can be bound to a hotkey: play/pause, next and previous track, switch playlist, toggle shuffle, open song list, volume up and down, and mute. Each category has commands for its volume, and the ones under the music also to switch playlist, play/pause and turn off. Each playlist has a "Play playlist: <name>" command.
 
 ## Installing
 
@@ -31,12 +31,18 @@ Minstrel needs Obsidian 1.4.10 or later. It's built mainly for desktop. It shoul
 
 In **Settings → Minstrel**:
 
-- **Add playlist** creates a playlist. Start typing a folder name and pick it from the suggestions; **Add another folder** combines several folders into one playlist. **Include subfolders** and **Volume** (relative to the music or ambience volume, to even out loud playlists) are per playlist. The editor tells you how many music files the folders have. Each playlist has **Play**, **Edit** and **Remove** buttons.
-- **Ambience** picks the playlist that plays under the music, and its volume.
-- **Shuffle**, **Autoplay** (start playing when Obsidian opens, including the ambience if it was playing) and **Fade** are under Playback, with **Re-index playlist** for when a playlist ever looks out of date (it reads every song's tags again).
+- **Categories** lists each category with its volume and its playlists. You start with Music and Ambience; **Add category** makes another one, and the pencil and trash icons next to a category rename and remove it. Music can be renamed but not removed. Removing a category removes its playlists, but never the music files.
+- **Add playlist** creates a playlist in a category. Start typing a folder name and pick it from the suggestions; **Add another folder** combines several folders into one playlist. **Include subfolders** and **Volume** (relative to its category's volume, to even out loud playlists) are per playlist. The editor tells you how many music files the folders have.
+- **Add from folder** fills a category in one go: pick a folder such as `Audio/Weather`, and every subfolder with music in it (`Rain`, `Wind`...) becomes a playlist. **Add category** can do the same right away.
+- Each playlist has buttons to play, edit, move to another category and remove it.
+- **Shuffle**, **Autoplay** (start playing when Obsidian opens, including the other categories that were playing) and **Fade** are under Playback, with **Re-index playlist** for when a playlist ever looks out of date (it reads every song's tags again).
 - **Compact** and **Scroll song title** change how the status bar looks.
 
-Switch playlists by clicking the playlist icon in the status bar, which lists them alphabetically, or with the "Switch playlist" command. The wind icon next to it does the same for the ambience. Click the volume icon to mute and unmute everything.
+Switch playlists by clicking the playlist icon in the status bar, which lists them alphabetically, or with the "Switch playlist" command. The wind icon next to it does the same for every other category, and can turn each off. The slider is the volume of everything together, and the volume icon mutes and unmutes everything. Play, pause, skip and the media keys control the music only.
+
+### Coming from version 0.1.0
+
+Your playlists stay in Music, except the one that was selected as ambience, which moves to the Ambience category. Use the folder icon next to a playlist in the settings to move the others to where they belong. The volume slider in the status bar used to change only the music, and now changes everything; both sound as loud as before. Note buttons, links and hotkeys keep working. A button that starts a background playlist that's still in Music says so, until you move that playlist.
 
 ### Buttons in notes
 
@@ -44,28 +50,31 @@ Put a `minstrel` code block in a session note:
 
 ````markdown
 ```minstrel
-playlist: Tavern
-ambience: Market
+music: Tavern
+weather: Light rain
+surroundings: Market
 label: Enter the tavern
 ```
 ````
 
-In reading view and live preview it becomes a button that plays the Tavern playlist with the Market playlist as ambience. The button is highlighted while that combination is selected. Every line is optional, but a button needs a playlist or an ambience:
+In reading view and live preview it becomes a button that plays those three playlists together. The button is highlighted while they're all selected. Each line is the name of a category and the name of one of its playlists (not case sensitive):
 
-- `playlist:` the name of the playlist to play (not case sensitive).
-- `ambience:` the name of the playlist to play as ambience, or `off` to stop the ambience.
+- `weather: Light rain` plays the playlist Light rain in the category Weather, and `weather: off` turns the category off. Categories without a line stay as they are.
+- `music:` always means the music, even if you renamed that category. It can't be turned off this way.
 - `label:` the button text. Without it, the button shows the names.
+
+Two lines work without naming the category, and keep buttons working from before there were categories: `playlist:` plays a playlist in whichever category it's in, and `ambience:` does so for every category except Music. `ambience: off` turns off everything but the music.
 
 ### Links
 
 `obsidian://minstrel` links work the same way, from a note, a browser, a launcher or a Stream Deck:
 
-- `obsidian://minstrel?playlist=Tavern&ambience=Market`
-- `obsidian://minstrel?ambience=off`
+- `obsidian://minstrel?music=Tavern&weather=Light%20rain`
+- `obsidian://minstrel?weather=off`
 - `obsidian://minstrel?control=next` (also `play`, `pause`, `toggle`, `previous`, `mute` and `unmute`)
-- `obsidian://minstrel?volume=30` sets the music volume (0 to 100).
+- `obsidian://minstrel?volume=30` sets the volume of everything (0 to 100).
 
-Spaces in names are written `%20`, as in `playlist=Battle%20music`.
+Spaces in names are written `%20`, as in `music=Battle%20music`.
 
 Song titles, artists and albums come from the files' tags, and fall back to the file name.
 
@@ -87,15 +96,17 @@ How the code is organized:
 | Path | What it does |
 | --- | --- |
 | `main.ts` | Plugin entry point. Loads settings and wires the parts together. |
-| `src/Library/` | Indexes playlist folders and caches song metadata in `metadata-cache.json`. The plugin has one library for the music and one for the ambience. |
-| `src/Player/` | The audio player (one for the music, one for the ambience), the shuffle queue and volume fades. |
+| `src/Library/` | Indexes playlist folders and caches song metadata in `metadata-cache.json`. |
+| `src/Player/` | The audio player, the shuffle queue and volume fades. |
+| `src/Mixer/` | Plays all categories together. Each has a channel: one library and one player. |
 | `src/MediaSession/` | Media keys and the system media overlay. |
-| `src/Commands/` | The command palette commands, including one "Play playlist" command per playlist. |
+| `src/Commands/` | The command palette commands, including those of each category and playlist. |
 | `src/Scenes/` | Note buttons (`minstrel` code blocks) and `obsidian://minstrel` links. |
 | `src/StatusBar/` | The status bar mini player. |
-| `src/PlaylistPicker/` | The "Switch playlist" and "Switch ambience" search. |
-| `src/Settings/` | The settings tab, settings defaults and migrations from older versions. |
-| `src/Playlists.ts` | Helpers for playlist ids and folders. |
+| `src/PlaylistPicker/` | The search that the "Switch" commands open. |
+| `src/Settings/` | The settings tab, what its buttons change (`edits.ts`), settings defaults and migrations from older versions. |
+| `src/CategoryModal/`, `src/EditPlaylistModal/` | The windows to add or edit categories and playlists. |
+| `src/Categories.ts`, `src/Playlists.ts` | Helpers for finding categories, playlists and their folders. |
 | `src/SongList/` | The song list view (React). |
 | `src/Utils/` | Shared helpers: music file lookup, paths, the `Store` that shares state with the views, setting controls, and the few private Obsidian APIs the plugin uses (`obsidianInternals.ts`). |
 | `test/` | Unit tests. |

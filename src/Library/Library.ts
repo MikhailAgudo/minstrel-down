@@ -10,7 +10,7 @@ import {
 } from "obsidian";
 import type MetadataCache from "src/Library/MetadataCache";
 import { PlaylistSettings, findPlaylist, getPlaylistFolders } from "src/Playlists";
-import { LocalMusicFile, PlaylistRole } from "src/Types/Interfaces";
+import { LocalMusicFile } from "src/Types/Interfaces";
 import {
 	getMusicFilesInFolders,
 	isMusicPath,
@@ -50,18 +50,12 @@ export interface LibraryOptions {
 	metadataCache: MetadataCache;
 	/** Id of the playlist this library follows */
 	getPlaylistId: () => string;
-	/** Whether this library holds the music or the ambience. Decides how notices word things. */
-	role: PlaylistRole;
+	/** Whether this is the music's library. The user is told when there's no music playlist to play. */
+	isMusic: boolean;
 }
 
-/** How notices name the playlist of each role */
-const ROLE_NOUN: Record<PlaylistRole, string> = {
-	music: "playlist",
-	ambience: "ambience",
-};
-
 /**
- * The songs of one selected playlist (the music, or the ambience), kept in sync with the vault.
+ * The songs of a category's selected playlist, kept in sync with the vault.
  */
 export default class Library extends Component {
 	/** The selected playlist's songs */
@@ -143,8 +137,8 @@ export default class Library extends Component {
 		const folders = getPlaylistFolders(settings, playlistId);
 
 		if (!playlist || folders.length === 0) {
-			// No ambience is a normal state; no music playlist means there's nothing to play
-			if (reason !== "background" && this.options.role === "music") {
+			// Other categories can be off; no music playlist means there's nothing to play
+			if (reason !== "background" && this.options.isMusic) {
 				new Notice(
 					"Minstrel: Add a playlist in the Minstrel settings to start playing music."
 				);
@@ -177,7 +171,7 @@ export default class Library extends Component {
 			new Notice(
 				`Minstrel: No music files were found in the ${
 					folders.length === 1 ? `folder "${folders[0]}"` : "folders"
-				} of the ${ROLE_NOUN[this.options.role]} "${playlist.name}".`
+				} of the playlist "${playlist.name}".`
 			);
 		} else if (reason === "manual") {
 			new Notice(

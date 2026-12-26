@@ -28,15 +28,33 @@ export class TFolder extends TAbstractFile {
 
 export class Component {
 	private cleanups: (() => void)[] = [];
+	private children: Component[] = [];
+	private loaded = false;
 	load() {
+		this.loaded = true;
 		this.onload();
+		this.children.forEach((child) => child.load());
 	}
 	onload() {}
 	unload() {
+		this.loaded = false;
+		this.children.forEach((child) => child.unload());
 		this.cleanups.forEach((cleanup) => cleanup());
 		this.onunload();
 	}
 	onunload() {}
+	addChild<T extends Component>(child: T): T {
+		this.children.push(child);
+		if (this.loaded) {
+			child.load();
+		}
+		return child;
+	}
+	removeChild<T extends Component>(child: T): T {
+		this.children = this.children.filter((other) => other !== child);
+		child.unload();
+		return child;
+	}
 	register(cleanup: () => void) {
 		this.cleanups.push(cleanup);
 	}

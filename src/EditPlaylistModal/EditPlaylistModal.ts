@@ -1,7 +1,8 @@
-import { App, ButtonComponent, Modal, Setting, TFolder } from "obsidian";
+import { App, ButtonComponent, Modal, Setting } from "obsidian";
 import { cleanFolders } from "src/Playlists";
-import { Playlist } from "src/Types/Interfaces";
+import { Category, Playlist } from "src/Types/Interfaces";
 import { FolderSuggest } from "src/Utils/FolderSuggest";
+import { folderExists } from "src/Utils/folders";
 import { addLabeledSlider } from "src/Utils/settingControls";
 import {
 	getMusicFilesInFolder,
@@ -13,8 +14,10 @@ export interface EditPlaylistModalOptions {
 	playlist: Playlist;
 	/** Whether the playlist is being added, rather than edited */
 	isNew: boolean;
-	/** Names of the other playlists, to warn about duplicates (note buttons find playlists by name) */
-	otherNames: string[];
+	/** The categories the playlist can be in */
+	categories: Category[];
+	/** The other playlists, to warn about duplicate names (note buttons find playlists by name) */
+	otherPlaylists: Playlist[];
 	/** Called with the edited playlist, trimmed, when the user saves */
 	onSave: (playlist: Playlist) => void;
 }
@@ -26,14 +29,14 @@ interface FolderStatus {
 }
 
 /**
- * Create or edit a playlist: a name, the vault folders it plays from, and its own volume.
+ * Create or edit a playlist: a name, its category, the vault folders it plays from, and its own volume.
  */
 class EditPlaylistModal extends Modal {
 	private playlist: Playlist;
 	private onSave: (playlist: Playlist) => void;
 	private isNew: boolean;
-	/** Names of the other playlists, to warn about duplicates (note buttons find playlists by name) */
-	private otherNames: string[];
+	private categories: Category[];
+	private otherPlaylists: Playlist[];
 
 	private saveButton?: ButtonComponent;
 	private nameWarningEl?: HTMLElement;
@@ -50,9 +53,8 @@ class EditPlaylistModal extends Modal {
 		}
 		this.onSave = options.onSave;
 		this.isNew = options.isNew;
-		this.otherNames = options.otherNames.map((name) =>
-			name.trim().toLowerCase()
-		);
+		this.categories = options.categories;
+		this.otherPlaylists = options.otherPlaylists;
 	}
 
 	onOpen() {
@@ -98,6 +100,19 @@ class EditPlaylistModal extends Modal {
 				});
 			});
 
+		new Setting(contentEl)
+			.setName("Category")
+			.setDesc("One playlist of each category plays at a time.")
+			.addDropdown((component) => {
+				this.categories.forEach(({ id, name }) =>
+					component.addOption(id, name)
+				);
+				component.setValue(this.playlist.category).onChange((value) => {
+					this.playlist.category = value;
+					this.updateValidation();
+				});
+			});
+
 		const foldersSetting = new Setting(contentEl)
 			.setName("Folders")
 			.setDesc(
@@ -132,7 +147,7 @@ class EditPlaylistModal extends Modal {
 			new Setting(contentEl)
 				.setName("Volume")
 				.setDesc(
-					"Relative to the music (or ambience) volume, to even out playlists that are louder than others."
+					"Relative to its category's volume, to even out playlists that are louder than others."
 				),
 			{
 				min: 0,
@@ -196,19 +211,12 @@ class EditPlaylistModal extends Modal {
 		});
 	}
 
-	private folderExists(folder: string): boolean {
-		return (
-			folder === "/" ||
-			this.app.vault.getAbstractFileByPath(folder) instanceof TFolder
-		);
-	}
-
 	private isValid(): boolean {
 		const folders = cleanFolders(this.playlist.folders);
 		return (
 			this.playlist.name.trim() !== "" &&
 			folders.length > 0 &&
-			folders.every((folder) => this.folderExists(folder))
+			folders.every((folder) => folderExists(this.app, folder))
 		);
 	}
 
@@ -224,19 +232,28 @@ class EditPlaylistModal extends Modal {
 			this.folderStatusEl.toggleClass("minstrel-folder-status--error", isError);
 		}
 
-		if (this.nameWarningEl) {
-			const name = this.playlist.name.trim().toLowerCase();
-			this.nameWarningEl.setText(
-				name && this.otherNames.includes(name)
-					? "Another playlist has this name. Note buttons and links will play the first one."
-					: ""
-			);
-		}
+		this.nameWarningEl?.setText(
+			this.hasDuplicateName()
+				? "Another playlist in this category has this name. Note buttons and links will play the first one."
+				: ""
+		);
 
 		const disabled = !this.isValid();
 		this.saveButton?.setDisabled(disabled);
 		this.saveButton?.buttonEl.toggleClass("minstrel-button-disabled", disabled);
 		this.saveButton?.buttonEl.toggleClass("mod-cta", !disabled);
+	}
+
+	private hasDuplicateName(): boolean {
+		const name = this.playlist.name.trim().toLowerCase();
+		return (
+			name !== "" &&
+			this.otherPlaylists.some(
+				(other) =>
+					other.category === this.playlist.category &&
+					other.name.trim().toLowerCase() === name
+			)
+		);
 	}
 
 	/**
@@ -247,7 +264,7 @@ class EditPlaylistModal extends Modal {
 			return { text: "Pick a folder.", isError: false };
 		}
 
-		const missing = folders.filter((folder) => !this.folderExists(folder));
+		const missing = folders.filter((folder) => !folderExists(this.app, folder));
 		if (missing.length > 0) {
 			return {
 				text: `${missing.map((folder) => `"${folder}"`).join(", ")} ${

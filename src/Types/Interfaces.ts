@@ -1,20 +1,31 @@
 import { PLAYER_STATE } from "./Enums";
 
 /**
- * What a playlist is playing as: the music, or the ambience that loops under it.
- * The plugin has one library and one player for each.
+ * A group of playlists of which one plays at a time, such as the music, the weather or the surroundings.
+ * All categories play together. The one with the id "music" always exists (see src/Categories.ts).
  */
-export type PlaylistRole = "music" | "ambience";
+export interface Category {
+	id: string;
+	name: string;
+	/** Id of the selected playlist, or "" when the category is off */
+	playlist: string;
+	/** 0 to 100, relative to the master volume */
+	volume: number;
+	/** Whether it was playing, so it can resume with autoplay */
+	playing: boolean;
+}
 
 /** A playlist the user created from one or more vault folders */
 export interface Playlist {
 	id: string;
 	name: string;
+	/** Id of the category it belongs to */
+	category: string;
 	/** Vault folders the playlist plays from. "/" is the whole vault. */
 	folders: string[];
 	/** Whether music in subfolders of those folders is included */
 	includeSubfolders: boolean;
-	/** 0 to 100, relative to the master (or ambience) volume */
+	/** 0 to 100, relative to its category's volume */
 	volume: number;
 }
 
