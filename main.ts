@@ -12,6 +12,7 @@ import {
 	getBackgroundCategories,
 } from "src/Categories";
 import { DynamicCommands, registerCommands } from "src/Commands/commands";
+import { MIXER_VIEW_TYPE, MixerView } from "src/MixerPanel/MixerView";
 import { SONG_LIST_VIEW_TYPE, SongListView } from "src/SongList/SongListView";
 import type Library from "src/Library/Library";
 import MetadataCache from "src/Library/MetadataCache";
@@ -53,17 +54,17 @@ if (process.env.NODE_ENV === "development") {
  * - `mixer` plays all categories together: each has a library (the selected playlist's songs) and a player,
  * - `library` and `player` are the music's, which the playback commands, media keys and song list control,
  * - `statusBar` is the mini player,
- * - the song list view (React), the settings tab, note buttons and links read and change state through
- *   this class.
+ * - the mixer panel and song list view (React), the settings tab, note buttons and links read and change
+ *   state through this class.
  */
 export default class MinstrelPlugin extends Plugin {
 	settings!: MinstrelSettings;
-	/** Published copy of the settings, for the React view and note buttons */
+	/** Published copy of the settings, for the React views, status bar and note buttons */
 	settingsStore!: Store<MinstrelSettings>;
 	mixer!: Mixer;
 	statusBar!: StatusBarControls;
 	/** Mutes everything until unmuted. Not saved: Obsidian always starts unmuted. */
-	muted = false;
+	muted = new Store(false);
 	private metadataCache!: MetadataCache;
 	private saveSettingsSoon!: Debouncer<[], Promise<void>>;
 	/** The commands of each category and playlist */
@@ -135,7 +136,7 @@ export default class MinstrelPlugin extends Plugin {
 				settings: () => this.settings,
 				metadataCache: this.metadataCache,
 				getMasterVolume: () =>
-					this.muted ? 0 : this.settings.volume / 100,
+					this.muted.get() ? 0 : this.settings.volume / 100,
 				saveSettings: () => this.saveSettings(),
 				requestSaveSettings: () => this.requestSaveSettings(),
 				onMusicTrackChanged: () => this.onMusicTrackChanged(),
@@ -146,15 +147,19 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * The song list view, ribbon icon, settings tab, commands, note buttons and links.
+	 * The mixer and song list views, ribbon icons, settings tab, commands, note buttons and links.
 	 */
 	private registerUi() {
 		this.registerView(
 			SONG_LIST_VIEW_TYPE,
 			(leaf) => new SongListView(this, leaf)
 		);
+		this.registerView(MIXER_VIEW_TYPE, (leaf) => new MixerView(this, leaf));
 		this.addRibbonIcon("music", "Minstrel: Open song list", () =>
 			this.openSongListView()
+		);
+		this.addRibbonIcon("sliders-horizontal", "Minstrel: Open mixer", () =>
+			this.openMixer()
 		);
 
 		this.addSettingTab(new MinstrelSettingsTab(this.app, this));
@@ -295,10 +300,9 @@ export default class MinstrelPlugin extends Plugin {
 		this.settings.volume = clampVolume(volume, this.settings.volume);
 		// Turning the volume up unmutes, like on any media player
 		if (this.settings.volume > 0) {
-			this.muted = false;
+			this.muted.set(false);
 		}
 		this.onVolumeChanged();
-		this.statusBar.showVolume();
 	}
 
 	changeVolume(delta: number) {
@@ -337,9 +341,8 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	setMuted(muted: boolean) {
-		this.muted = muted;
+		this.muted.set(muted);
 		this.mixer.updateVolume();
-		this.statusBar.showVolume();
 	}
 
 	setShuffle(shuffle: boolean) {
@@ -348,28 +351,75 @@ export default class MinstrelPlugin extends Plugin {
 		this.saveSettings();
 	}
 
-	async openSongListView() {
-		const { workspace } = this.app;
-
-		let leaf: WorkspaceLeaf | null = null;
-		const leaves = workspace.getLeavesOfType(SONG_LIST_VIEW_TYPE);
-
-		if (leaves.length > 0) {
-			leaf = leaves[0];
-		} else {
-			leaf = workspace.getLeaf(true);
-			await leaf.setViewState({
-				type: SONG_LIST_VIEW_TYPE,
-				active: true,
-			});
-		}
-
-		// Reveal the leaf in case it is in a collapsed sidebar
-		workspace.revealLeaf(leaf);
+	openSongListView() {
+		return this.openView(SONG_LIST_VIEW_TYPE, () =>
+			this.app.workspace.getLeaf(true)
+		);
 	}
 
 	/**
-	 * Share the current settings with the React view.
+	 * Open the mixer panel in the sidebar.
+	 */
+	openMixer() {
+		return this.openView(MIXER_VIEW_TYPE, () =>
+			this.app.workspace.getRightLeaf(false)
+		);
+	}
+
+	/**
+	 * Show the view that's already open, or open it in a new place.
+	 */
+	private async openView(
+		type: string,
+		createLeaf: () => WorkspaceLeaf | null
+	) {
+		const { workspace } = this.app;
+		let leaf = this.findLeaf(type);
+		if (!leaf) {
+			leaf = createLeaf();
+			await leaf?.setViewState({ type, active: true });
+		}
+		if (leaf) {
+			// Reveal the leaf in case it is in a collapsed sidebar
+			workspace.revealLeaf(leaf);
+		}
+	}
+
+	private findLeaf(type: string): WorkspaceLeaf | null {
+		return this.app.workspace.getLeavesOfType(type)[0] ?? null;
+	}
+
+	/**
+	 * Show or hide the mixer panel, when it's open in a sidebar or tab.
+	 * @returns whether it is. If not, the status bar shows the panel itself.
+	 */
+	toggleMixerView(): boolean {
+		const { workspace } = this.app;
+		const leaf = this.findLeaf(MIXER_VIEW_TYPE);
+		if (!leaf) {
+			return false;
+		}
+		const sidebar = [workspace.rightSplit, workspace.leftSplit].find(
+			(split) => split === leaf.getRoot()
+		);
+		if (sidebar && leaf.view.containerEl.isShown()) {
+			sidebar.collapse();
+		} else {
+			workspace.revealLeaf(leaf);
+		}
+		return true;
+	}
+
+	/**
+	 * Take the mixer panel out of the sidebar. It then opens above the status bar.
+	 */
+	unpinMixer() {
+		this.app.workspace.detachLeavesOfType(MIXER_VIEW_TYPE);
+		this.statusBar.openMixer();
+	}
+
+	/**
+	 * Share the current settings with everything that shows them.
 	 */
 	publishSettings() {
 		this.settingsStore.set({ ...this.settings });

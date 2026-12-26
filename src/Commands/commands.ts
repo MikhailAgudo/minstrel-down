@@ -53,6 +53,11 @@ export function registerCommands(plugin: MinstrelPlugin) {
 
 		// Everything
 		{
+			id: "open-mixer",
+			name: "Open mixer",
+			callback: () => plugin.openMixer(),
+		},
+		{
 			id: "volume-up",
 			name: "Volume up",
 			callback: () => plugin.changeVolume(VOLUME_STEP),
@@ -66,8 +71,9 @@ export function registerCommands(plugin: MinstrelPlugin) {
 			id: "toggle-mute",
 			name: "Mute/Unmute everything",
 			callback: () => {
-				plugin.setMuted(!plugin.muted);
-				new Notice(plugin.muted ? "Minstrel: Muted" : "Minstrel: Unmuted");
+				const muted = !plugin.muted.get();
+				plugin.setMuted(muted);
+				new Notice(muted ? "Minstrel: Muted" : "Minstrel: Unmuted");
 			},
 		},
 	];

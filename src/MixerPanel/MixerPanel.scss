@@ -1,0 +1,190 @@
+.minstrel-mixer {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+
+	.slider {
+		min-width: 0;
+		margin: 0;
+	}
+
+	.minstrel-mixer-header {
+		display: flex;
+		align-items: center;
+		gap: var(--size-2-2);
+
+		// Line the outer icons up with the categories, whatever their padding
+		.clickable-icon:first-child {
+			margin-inline-start: calc(-1 * var(--size-2-3));
+		}
+
+		.clickable-icon:last-child {
+			margin-inline-end: calc(-1 * var(--size-2-3));
+		}
+	}
+
+	.minstrel-mixer-master {
+		flex: 1 1 auto;
+		margin-right: var(--size-4-2);
+	}
+
+	// Obsidian styles buttons as raised blocks: these are icons, chips and a link
+	.clickable-icon,
+	.minstrel-mixer-playlist,
+	.minstrel-mixer-link {
+		cursor: var(--cursor);
+
+		&,
+		&:hover {
+			box-shadow: none;
+		}
+	}
+
+	.clickable-icon {
+		flex: none;
+		background: transparent;
+		width: auto;
+		height: auto;
+
+		&:hover {
+			background: var(--background-modifier-hover);
+		}
+
+		.lucide-icon {
+			display: flex;
+		}
+	}
+
+	.minstrel-mixer-category {
+		display: flex;
+		flex-direction: column;
+		gap: var(--size-4-2);
+		padding-top: var(--size-4-3);
+		border-top: 1px solid var(--background-modifier-border);
+	}
+
+	.minstrel-mixer-category-header {
+		display: flex;
+		align-items: center;
+		gap: var(--size-4-2);
+
+		.slider {
+			flex: 0 1 104px;
+		}
+	}
+
+	.minstrel-mixer-category-name {
+		margin: 0;
+		font-size: var(--font-ui-medium);
+		font-weight: var(--font-semibold);
+		line-height: var(--line-height-tight);
+	}
+
+	.minstrel-mixer-category-status {
+		flex: 1 1 0;
+		min-width: 0;
+		color: var(--text-muted);
+		font-size: var(--font-ui-smaller);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.minstrel-mixer-playlists {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--size-2-3);
+	}
+
+	.minstrel-mixer-playlist {
+		max-width: 100%;
+		height: auto;
+		min-height: 30px;
+		padding: var(--size-2-2) var(--size-4-3);
+		border: 1px solid var(--background-modifier-border);
+		border-radius: 15px;
+		background: var(--interactive-normal);
+		color: var(--text-normal);
+		font-size: var(--font-ui-small);
+		text-align: start;
+		white-space: normal;
+
+		&:hover {
+			background: var(--interactive-hover);
+		}
+
+		&.minstrel-mixer-playlist--off {
+			background: transparent;
+			color: var(--text-muted);
+		}
+
+		// Selected, and plays on when clicked
+		&.minstrel-mixer-playlist--paused {
+			border-color: var(--interactive-accent);
+		}
+
+		&[aria-pressed="true"] {
+			border-color: var(--interactive-accent);
+			background: var(--interactive-accent);
+			color: var(--text-on-accent);
+
+			&:hover {
+				background: var(--interactive-accent-hover);
+			}
+
+			&.minstrel-mixer-playlist--off,
+			&.minstrel-mixer-playlist--off:hover {
+				border-color: var(--background-modifier-border-hover);
+				background: var(--background-modifier-active-hover);
+				color: var(--text-normal);
+			}
+		}
+	}
+
+	.minstrel-mixer-empty {
+		color: var(--text-muted);
+		font-size: var(--font-ui-small);
+	}
+
+	.minstrel-mixer-link {
+		display: inline;
+		height: auto;
+		padding: 0;
+		color: var(--text-accent);
+
+		&,
+		&:hover {
+			background: none;
+		}
+		font-size: inherit;
+		text-decoration: underline;
+	}
+}
+
+// Larger targets for fingers
+.is-mobile .minstrel-mixer .minstrel-mixer-playlist {
+	min-height: 40px;
+	border-radius: 20px;
+}
+
+.workspace-leaf-content[data-type="minstrel-mixer"] .view-content {
+	padding: var(--size-4-3);
+	overflow-y: auto;
+}
+
+.minstrel-mixer-popover {
+	position: fixed;
+	z-index: var(--layer-popover);
+	box-sizing: border-box;
+	width: min(380px, calc(100vw - 16px));
+	padding: var(--size-4-3);
+	overflow-y: auto;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: var(--radius-l);
+	background: var(--background-secondary);
+	box-shadow: var(--shadow-l);
+
+	&:focus {
+		outline: none;
+	}
+}

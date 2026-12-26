@@ -1,6 +1,6 @@
 import React from "react";
-import usePlugin from "../../Hooks/usePlugin";
-import useStore from "../../Hooks/useStore";
+import usePlugin from "src/React/usePlugin";
+import useStore from "src/React/useStore";
 import secondsToMinutesAndSeconds from "../../Utils/secondsToMinutesAndSeconds";
 
 /**

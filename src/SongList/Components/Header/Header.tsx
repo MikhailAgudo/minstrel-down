@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import Icon from "../Icon/Icon";
+import Icon from "src/React/Icon";
 import Search from "../Search/Search";
 import {
 	ElapsedTime,
@@ -7,8 +7,8 @@ import {
 	SeekBar,
 } from "../PlaybackProgress/PlaybackProgress";
 import { PLAYER_STATE } from "src/Types/Enums";
-import usePlugin from "../../Hooks/usePlugin";
-import useStore from "../../Hooks/useStore";
+import usePlugin from "src/React/usePlugin";
+import useStore from "src/React/useStore";
 
 /**
  * Top of the song list: playback buttons, volume, the playing song with its progress, and search.
