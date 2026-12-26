@@ -40,7 +40,7 @@ const makeLibrary = (folders: TFolder[]) => {
 				),
 		} as unknown as LibraryOptions["metadataCache"],
 		getPlaylistId: () => settings.playlist,
-		role: "music",
+		isMusic: true,
 	});
 	const paths = () => library.tracks.get().map((track) => track.fullPath);
 	return { library, settings, reading, paths };

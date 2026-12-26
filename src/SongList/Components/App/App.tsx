@@ -6,6 +6,7 @@ import { LocalMusicFile } from "src/Types/Interfaces";
 import { PLAYER_STATE } from "src/Types/Enums";
 import usePlugin from "../../Hooks/usePlugin";
 import useStore from "../../Hooks/useStore";
+import { getMusicPlaylistId } from "src/Categories";
 import { findPlaylist } from "src/Playlists";
 
 /**
@@ -46,7 +47,7 @@ const App = () => {
 	const tracks = useStore(plugin.library.tracks);
 	const { currentTrack, playerState } = useStore(plugin.player.status);
 	const settings = useStore(plugin.settingsStore);
-	const playlist = findPlaylist(settings);
+	const playlist = findPlaylist(settings, getMusicPlaylistId(settings));
 	const songsLabel = tracks.length === 1 ? "song" : "songs";
 
 	return (

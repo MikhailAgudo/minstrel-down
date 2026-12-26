@@ -1,16 +1,14 @@
+import { MUSIC_CATEGORY_ID } from "src/Categories";
 import { Playlist } from "src/Types/Interfaces";
 import { movePath } from "src/Utils/paths";
 
 /**
- * Helpers for finding playlists and their folders. Every playlist is a name and one or more vault folders.
- * The selected playlist is stored by id in `settings.playlist`, and the ambience playlist in
- * `settings.ambiencePlaylist`.
+ * Helpers for finding playlists and their folders. Every playlist is a name and one or more vault folders,
+ * and belongs to one category. Which playlist is selected is stored in its category.
  */
 
 /** The part of the settings these helpers need */
 export interface PlaylistSettings {
-	/** Id of the selected playlist, or "" when there is none */
-	playlist: string;
 	playlists: Playlist[];
 }
 
@@ -19,11 +17,13 @@ export const DEFAULT_PLAYLIST_VOLUME = 100;
 export function createPlaylist(
 	id: string,
 	name = "",
-	folders: string[] = []
+	folders: string[] = [],
+	category = MUSIC_CATEGORY_ID
 ): Playlist {
 	return {
 		id,
 		name,
+		category,
 		folders,
 		includeSubfolders: true,
 		volume: DEFAULT_PLAYLIST_VOLUME,
@@ -32,17 +32,17 @@ export function createPlaylist(
 
 export function findPlaylist(
 	settings: PlaylistSettings,
-	playlistId: string = settings.playlist
+	playlistId: string
 ): Playlist | undefined {
 	return settings.playlists.find((playlist) => playlist.id === playlistId);
 }
 
 /**
  * Finds a playlist by its name (ignoring case and surrounding spaces) or its id.
- * Used by note buttons, links and commands, where people type the name.
+ * Used by note buttons and links, where people type the name.
  */
 export function findPlaylistByName(
-	settings: PlaylistSettings,
+	playlists: Playlist[],
 	nameOrId: string
 ): Playlist | undefined {
 	const query = nameOrId.trim().toLowerCase();
@@ -50,21 +50,10 @@ export function findPlaylistByName(
 		return undefined;
 	}
 	return (
-		settings.playlists.find(
+		playlists.find(
 			(playlist) => playlist.name.trim().toLowerCase() === query
-		) ?? settings.playlists.find((playlist) => playlist.id === nameOrId.trim())
+		) ?? playlists.find((playlist) => playlist.id === nameOrId.trim())
 	);
-}
-
-/**
- * Like findPlaylistByName(), but only finds a playlist that can be played (one with a folder).
- */
-export function findPlayablePlaylistByName(
-	settings: PlaylistSettings,
-	nameOrId: string
-): Playlist | undefined {
-	const playlist = findPlaylistByName(settings, nameOrId);
-	return playlist && hasFolders(playlist) ? playlist : undefined;
 }
 
 /**
@@ -72,7 +61,7 @@ export function findPlayablePlaylistByName(
  */
 export function getPlaylistFolders(
 	settings: PlaylistSettings,
-	playlistId: string = settings.playlist
+	playlistId: string
 ): string[] {
 	const playlist = findPlaylist(settings, playlistId);
 	return playlist ? cleanFolders(playlist.folders) : [];
@@ -98,6 +87,18 @@ export function getPlayablePlaylists(settings: PlaylistSettings): Playlist[] {
 	return settings.playlists.filter(hasFolders);
 }
 
+/**
+ * The playlists of a category that can be played.
+ */
+export function getPlayablePlaylistsIn(
+	settings: PlaylistSettings,
+	categoryId: string
+): Playlist[] {
+	return getPlayablePlaylists(settings).filter(
+		(playlist) => playlist.category === categoryId
+	);
+}
+
 /** Orders names alphabetically whatever their case, with "Act 2" before "Act 10" */
 const nameCollator = new Intl.Collator(undefined, { numeric: true });
 
@@ -109,21 +110,29 @@ export function sortPlaylistsByName(playlists: Playlist[]): Playlist[] {
 }
 
 /**
- * Whether a playlist id points at a playlist that exists and has a folder.
+ * Whether a playlist can be selected in a category: it exists, belongs to it, and has a folder.
  */
-export function isValidPlaylistId(
+export function isSelectable(
 	settings: PlaylistSettings,
+	categoryId: string,
 	playlistId: string
 ): boolean {
-	const playlist = findPlaylist(settings, playlistId);
-	return playlist !== undefined && hasFolders(playlist);
+	return getPlayablePlaylistsIn(settings, categoryId).some(
+		(playlist) => playlist.id === playlistId
+	);
 }
 
 /**
- * The playlist to switch to when the selected one is gone: the first one with a folder, or "" for none.
+ * What a category plays when its selected playlist is gone: its first playlist for the music, which always
+ * has one selected, and nothing for the others.
  */
-export function getFallbackPlaylistId(settings: PlaylistSettings): string {
-	return getPlayablePlaylists(settings)[0]?.id ?? "";
+export function getFallbackPlaylistId(
+	settings: PlaylistSettings,
+	categoryId: string
+): string {
+	return categoryId === MUSIC_CATEGORY_ID
+		? getPlayablePlaylistsIn(settings, categoryId)[0]?.id ?? ""
+		: "";
 }
 
 /**

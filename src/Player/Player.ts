@@ -21,16 +21,16 @@ export interface PlayerOptions {
 	/** Where the tracks come from */
 	library: Library;
 	isShuffled: () => boolean;
-	/** The volume to play at, 0 to 1 (master or ambience volume, playlist volume and mute combined) */
+	/** The volume to play at, 0 to 1 (master, category and playlist volume, and mute combined) */
 	getVolume: () => number;
 	/** In milliseconds. 0 turns fading off. */
 	getFadeDuration: () => number;
 	/** Called whenever a different track is loaded, or the loaded one is renamed */
 	onTrackChanged?: () => void;
-	/** Loop a playlist of one track without a gap, for ambience loops */
+	/** Loop a playlist of one track without a gap, for background loops */
 	loopSingleTrack?: boolean;
-	/** Added to notices so the user knows which player they're about, for example " (ambience)" */
-	noticeSuffix?: string;
+	/** Added to notices so the user knows which player they're about, for example " (Weather)" */
+	getNoticeSuffix?: () => string;
 }
 
 interface LoadOptions {
@@ -44,7 +44,7 @@ interface LoadOptions {
 }
 
 /**
- * Plays a playlist's tracks through one audio element. The plugin has two: the music and the ambience.
+ * Plays a playlist's tracks through one audio element. The plugin has one per category (see Channel.ts).
  *
  * What the user asked for (`track` and `wantsToPlay`) is kept apart from what the audio element is doing,
  * because the element lags behind during fades: it still plays the previous track while that one fades out.
@@ -234,7 +234,7 @@ export default class Player extends Component {
 	}
 
 	/**
-	 * Fade out and unload the track, for example when the ambience is turned off.
+	 * Fade out and unload the track, for example when a category is turned off.
 	 */
 	stop(): Promise<void> {
 		return this.loadTrack(undefined, { autoplay: false });
@@ -432,7 +432,7 @@ export default class Player extends Component {
 	 * The playlist was re-indexed. The current track keeps playing, even if it's no longer in the playlist.
 	 */
 	private onTracksChanged() {
-		// A single-track ambience loops; once more tracks are added, it should move on to them instead
+		// A single background track loops; once more tracks are added, it should move on to them instead
 		this.updateLoop();
 
 		// The track's tags may have been edited, or read for the first time
@@ -486,7 +486,7 @@ export default class Player extends Component {
 	 * unless several tracks in a row have failed, which would otherwise loop forever.
 	 */
 	private skipUnplayableTrack() {
-		const suffix = this.options.noticeSuffix ?? "";
+		const suffix = this.options.getNoticeSuffix?.() ?? "";
 		const title = this.track?.title ?? this.track?.fileName;
 		console.warn(
 			`Minstrel: Could not play ${this.currentTrackPath}`,

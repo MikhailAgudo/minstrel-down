@@ -1,45 +1,48 @@
 import {
+	AMBIENCE_CATEGORY_ID,
+	DEFAULT_CATEGORY_VOLUME,
+	MUSIC_CATEGORY_ID,
+	createCategory,
+	createDefaultCategories,
+	findCategory,
+} from "src/Categories";
+import {
 	DEFAULT_PLAYLIST_VOLUME,
 	clampVolume,
 	getFallbackPlaylistId,
-	isValidPlaylistId,
+	isSelectable,
 } from "src/Playlists";
-import { LocalMusicFile, Playlist } from "src/Types/Interfaces";
+import { Category, LocalMusicFile, Playlist } from "src/Types/Interfaces";
 
 /**
  * Bump this and add a step to migrateSettings() whenever the shape of the saved settings changes.
  */
-export const SETTINGS_VERSION = 3;
+export const SETTINGS_VERSION = 4;
 
 /** Id given to the playlist made from the old My Music folder setting */
 export const MY_MUSIC_PLAYLIST_ID = "my-music";
 
 export interface MinstrelSettings {
 	settingsVersion: number;
-	/** Id of the selected playlist, or "" when there is none */
-	playlist: string;
+	/** The music first, then the others in the order they're shown */
+	categories: Category[];
 	playlists: Playlist[];
+	/** The master volume of all categories, 0 to 100 */
 	volume: number;
 	autoplay: boolean;
 	shuffle: boolean;
 	scrollSongTitle: boolean;
 	/** Show only the buttons in the status bar, without the song title and volume */
 	compactStatusBar: boolean;
-	/** Path of the current track, restored on startup */
+	/** Path of the current song of the music, restored on startup */
 	currentTrackPath?: string;
-	/** Id of the playlist playing as ambience under the music, or "" for none */
-	ambiencePlaylist: string;
-	/** 0 to 100 */
-	ambienceVolume: number;
-	/** Whether the ambience was playing, so it can resume with autoplay */
-	ambiencePlaying: boolean;
-	/** How long the music fades out and in when skipping, switching playlists or pausing, in milliseconds. 0 turns fading off. */
+	/** How long tracks fade out and in when skipping, switching playlists or pausing, in milliseconds. 0 turns fading off. */
 	fadeDuration: number;
 }
 
 export const DEFAULT_SETTINGS: MinstrelSettings = {
 	settingsVersion: SETTINGS_VERSION,
-	playlist: "",
+	categories: createDefaultCategories(),
 	playlists: [],
 	volume: 25,
 	autoplay: false,
@@ -47,9 +50,6 @@ export const DEFAULT_SETTINGS: MinstrelSettings = {
 	scrollSongTitle: false,
 	compactStatusBar: false,
 	currentTrackPath: undefined,
-	ambiencePlaylist: "",
-	ambienceVolume: 50,
-	ambiencePlaying: false,
 	fadeDuration: 500,
 };
 
@@ -94,6 +94,9 @@ export function migrateSettings(data: unknown): MigrationResult {
 	if (originalVersion < 3) {
 		migrateToMultipleFolders(raw);
 	}
+	if (originalVersion < 4) {
+		migrateToCategories(raw);
+	}
 
 	const settings: MinstrelSettings = {
 		...DEFAULT_SETTINGS,
@@ -101,31 +104,27 @@ export function migrateSettings(data: unknown): MigrationResult {
 		settingsVersion: SETTINGS_VERSION,
 	};
 
-	settings.playlists = normalizePlaylists(settings.playlists);
-	settings.volume = clampVolume(settings.volume, DEFAULT_SETTINGS.volume);
-	settings.ambienceVolume = clampVolume(
-		settings.ambienceVolume,
-		DEFAULT_SETTINGS.ambienceVolume
+	settings.categories = normalizeCategories(settings.categories);
+	settings.playlists = normalizePlaylists(
+		settings.playlists,
+		settings.categories
 	);
+	settings.volume = clampVolume(settings.volume, DEFAULT_SETTINGS.volume);
 	settings.fadeDuration =
 		typeof settings.fadeDuration === "number" &&
 		Number.isFinite(settings.fadeDuration)
 			? Math.min(Math.max(settings.fadeDuration, 0), MAX_FADE_DURATION)
 			: DEFAULT_SETTINGS.fadeDuration;
 
-	// The saved playlist may have been removed
-	if (!isValidPlaylistId(settings, settings.playlist)) {
-		settings.playlist = getFallbackPlaylistId(settings);
-	}
-	if (
-		settings.ambiencePlaylist &&
-		!isValidPlaylistId(settings, settings.ambiencePlaylist)
-	) {
-		settings.ambiencePlaylist = "";
-	}
-	if (!settings.ambiencePlaylist) {
-		settings.ambiencePlaying = false;
-	}
+	settings.categories.forEach((category) => {
+		// The selected playlist may have been removed
+		if (!isSelectable(settings, category.id, category.playlist)) {
+			category.playlist = getFallbackPlaylistId(settings, category.id);
+		}
+		if (!category.playlist) {
+			category.playing = false;
+		}
+	});
 
 	result.settings = settings;
 	return result;
@@ -211,28 +210,120 @@ function migrateToMultipleFolders(raw: RawData) {
 }
 
 /**
+ * Version 3 to 4: any number of categories play together, instead of the music and one ambience.
+ *
+ * The playlist that was the ambience goes to the Ambience category, and all others to Music. The music volume
+ * becomes the master volume of everything, with a volume per category that keeps each as loud as it was.
+ */
+function migrateToCategories(raw: RawData) {
+	const musicPlaylist = isString(raw.playlist) ? raw.playlist : "";
+	const ambiencePlaylist =
+		isString(raw.ambiencePlaylist) && raw.ambiencePlaylist !== musicPlaylist
+			? raw.ambiencePlaylist
+			: "";
+
+	// The defaults are those of version 3
+	const musicVolume = clampVolume(raw.volume, 25);
+	const ambienceVolume = clampVolume(raw.ambienceVolume, 50);
+	const masterVolume = ambiencePlaylist
+		? Math.max(musicVolume, ambienceVolume)
+		: musicVolume;
+	const relativeVolume = (volume: number) =>
+		masterVolume > 0
+			? clampVolume((volume / masterVolume) * 100)
+			: DEFAULT_CATEGORY_VOLUME;
+
+	const music: Category = {
+		...createCategory(MUSIC_CATEGORY_ID, "Music"),
+		playlist: musicPlaylist,
+		volume: relativeVolume(musicVolume),
+	};
+	const ambience: Category = {
+		...createCategory(AMBIENCE_CATEGORY_ID, "Ambience"),
+		playlist: ambiencePlaylist,
+		volume: relativeVolume(ambienceVolume),
+		playing: raw.ambiencePlaying === true,
+	};
+	raw.categories = [music, ambience];
+	raw.volume = masterVolume;
+
+	if (Array.isArray(raw.playlists)) {
+		raw.playlists = (raw.playlists as (Playlist | null)[]).map(
+			(playlist) =>
+				playlist && {
+					...playlist,
+					category:
+						ambiencePlaylist && playlist.id === ambiencePlaylist
+							? AMBIENCE_CATEGORY_ID
+							: MUSIC_CATEGORY_ID,
+				}
+		);
+	}
+
+	delete raw.playlist;
+	delete raw.ambiencePlaylist;
+	delete raw.ambienceVolume;
+	delete raw.ambiencePlaying;
+}
+
+/**
+ * Makes sure every category has every field and its own id, with the music first, whatever is in data.json.
+ */
+function normalizeCategories(categories: unknown): Category[] {
+	const normalized = new Map<string, Category>();
+	getRecordsWithId(categories).forEach((category) => {
+		if (!normalized.has(category.id)) {
+			normalized.set(category.id, {
+				id: category.id,
+				name: isString(category.name) ? category.name : "",
+				playlist: isString(category.playlist) ? category.playlist : "",
+				volume: clampVolume(category.volume, DEFAULT_CATEGORY_VOLUME),
+				playing: category.playing === true,
+			});
+		}
+	});
+
+	const music =
+		normalized.get(MUSIC_CATEGORY_ID) ??
+		createCategory(MUSIC_CATEGORY_ID, "Music");
+	normalized.delete(MUSIC_CATEGORY_ID);
+	return [music, ...normalized.values()];
+}
+
+/**
  * Makes sure every playlist has every field, whatever is in data.json (for example after a hand edit).
  */
-function normalizePlaylists(playlists: unknown): Playlist[] {
-	if (!Array.isArray(playlists)) {
-		return [];
-	}
-	return playlists
-		.filter(
-			(playlist): playlist is Record<string, unknown> =>
-				Boolean(playlist) &&
-				typeof playlist === "object" &&
-				typeof (playlist as Record<string, unknown>).id === "string"
-		)
-		.map((playlist) => ({
-			id: playlist.id as string,
-			name: typeof playlist.name === "string" ? playlist.name : "",
-			folders: Array.isArray(playlist.folders)
-				? playlist.folders.filter(isString)
-				: [],
-			includeSubfolders: playlist.includeSubfolders !== false,
-			volume: clampVolume(playlist.volume, DEFAULT_PLAYLIST_VOLUME),
-		}));
+function normalizePlaylists(
+	playlists: unknown,
+	categories: Category[]
+): Playlist[] {
+	return getRecordsWithId(playlists).map((playlist) => ({
+		id: playlist.id,
+		name: isString(playlist.name) ? playlist.name : "",
+		category:
+			isString(playlist.category) &&
+			findCategory({ categories }, playlist.category)
+				? playlist.category
+				: MUSIC_CATEGORY_ID,
+		folders: Array.isArray(playlist.folders)
+			? playlist.folders.filter(isString)
+			: [],
+		includeSubfolders: playlist.includeSubfolders !== false,
+		volume: clampVolume(playlist.volume, DEFAULT_PLAYLIST_VOLUME),
+	}));
+}
+
+/**
+ * The entries of a saved list that are objects with an id. Anything else in it is dropped.
+ */
+function getRecordsWithId(list: unknown): (RawData & { id: string })[] {
+	const entries: unknown[] = Array.isArray(list) ? list : [];
+	return entries.filter(
+		(entry): entry is RawData & { id: string } =>
+			Boolean(entry) &&
+			typeof entry === "object" &&
+			isString((entry as RawData).id)
+	);
 }
 
 function isString(value: unknown): value is string {

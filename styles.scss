@@ -67,7 +67,7 @@ button.minstrel-button-disabled {
 	}
 }
 
-.minstrel-statusbar .minstrel-statusbar-ambiencebutton {
+.minstrel-statusbar .minstrel-statusbar-backgroundbutton {
 	margin-left: 4px;
 
 	&.is-active {
@@ -109,6 +109,10 @@ button.minstrel-button-disabled {
 	}
 }
 
+.minstrel-category {
+	margin-bottom: 1.5em;
+}
+
 .minstrel-folder-row .setting-item-control {
 	flex-grow: 1;
 
@@ -119,6 +123,8 @@ button.minstrel-button-disabled {
 
 .minstrel-volume-label {
 	color: var(--text-muted);
+	// Also next to a category's name, which is a heading
+	font-weight: var(--font-normal);
 	min-width: 3.5em;
 	text-align: right;
 	font-variant-numeric: tabular-nums;
