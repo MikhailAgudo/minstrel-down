@@ -1,4 +1,5 @@
 import { Category } from "src/Types/Interfaces";
+import { isSameName } from "src/Utils/names";
 
 /**
  * Helpers for categories: the music, and any number of background layers such as weather or surroundings.
@@ -63,11 +64,11 @@ export function findCategoryByName(
 	settings: CategorySettings,
 	name: string
 ): Category | undefined {
-	const query = normalizeName(name);
 	return (
-		settings.categories.find(
-			(category) => normalizeName(category.name) === query
-		) ?? (query === MUSIC_CATEGORY_ID ? findCategory(settings, query) : undefined)
+		settings.categories.find((category) => isSameName(category.name, name)) ??
+		(isSameName(name, MUSIC_CATEGORY_ID)
+			? findCategory(settings, MUSIC_CATEGORY_ID)
+			: undefined)
 	);
 }
 
@@ -96,11 +97,10 @@ export function getCategoryNameProblem(
 	name: string,
 	categoryId?: string
 ): string {
-	const normalized = normalizeName(name);
-	if (RESERVED_NAMES.includes(normalized)) {
+	if (RESERVED_NAMES.some((reserved) => isSameName(reserved, name))) {
 		return `"${name.trim()}" has another meaning in note buttons and links. Pick a different name.`;
 	}
-	if (/[:#]|^\/\//.test(normalized)) {
+	if (/[:#]|^\s*\/\//.test(name)) {
 		return "A name can't contain a colon or #, because note buttons use the name.";
 	}
 	const existing = findCategoryByName(settings, name);
@@ -108,8 +108,4 @@ export function getCategoryNameProblem(
 		return `You already have a category named "${existing.name}".`;
 	}
 	return "";
-}
-
-function normalizeName(name: string): string {
-	return name.trim().toLowerCase();
 }

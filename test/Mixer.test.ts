@@ -11,7 +11,9 @@ import {
 	addPlaylists,
 	removeCategory,
 	removePlaylist,
+	removeScene,
 	savePlaylist,
+	saveScene,
 } from "src/Settings/edits";
 import { DEFAULT_SETTINGS, MinstrelSettings } from "src/Settings/settingsData";
 
@@ -62,7 +64,6 @@ const makeMixer = async (changes: Partial<MinstrelSettings> = {}) => {
 			get: async (file: TFile) => ({ fullPath: file.path, title: file.name }),
 		},
 		getMasterVolume: () => settings.volume / 100,
-		saveSettings: save,
 		requestSaveSettings: save,
 		onMusicTrackChanged: () => {},
 	} as unknown as ChannelContext);
@@ -181,7 +182,11 @@ describe("Mixer", () => {
 	it("resumes what was playing, when autoplay is on", async () => {
 		const settings = {
 			categories: [
-				{ ...createCategory("music", "Music"), playlist: "tavern" },
+				{
+					...createCategory("music", "Music"),
+					playlist: "tavern",
+					playing: true,
+				},
 				{
 					...createCategory("weather", "Weather"),
 					playlist: "windy",
@@ -194,6 +199,76 @@ describe("Mixer", () => {
 		expect(on.mixer.playing.get()).toEqual(["music", "weather"]);
 		const off = await makeMixer({ ...settings, autoplay: false });
 		expect(off.mixer.playing.get()).toEqual([]);
+	});
+
+	it("doesn't resume the music when it was off while something else played", async () => {
+		const makeSettings = (musicPlaying: boolean, weatherPlaying: boolean) => ({
+			autoplay: true,
+			categories: [
+				{
+					...createCategory("music", "Music"),
+					playlist: "tavern",
+					playing: musicPlaying,
+				},
+				{
+					...createCategory("weather", "Weather"),
+					playlist: "windy",
+					playing: weatherPlaying,
+				},
+			],
+		});
+		const off = await makeMixer(makeSettings(false, true));
+		expect(off.mixer.playing.get()).toEqual(["weather"]);
+		const on = await makeMixer(makeSettings(true, true));
+		expect(on.mixer.playing.get()).toEqual(["music", "weather"]);
+		// Paused before closing Obsidian: autoplay starts the music
+		const paused = await makeMixer(makeSettings(false, false));
+		expect(paused.mixer.playing.get()).toEqual(["music"]);
+	});
+
+	it("counts as playing while a picked playlist is indexed", async () => {
+		const { mixer, audio } = await makeMixer();
+		const states: string[][] = [];
+		mixer.playing.subscribe((playing) => states.push(playing));
+		mixer.get("weather")?.select("rainy");
+		expect(mixer.playing.get()).toEqual(["weather"]);
+		await wait();
+		expect(states).toEqual([["weather"]]);
+
+		// The music can be turned off before it starts
+		mixer.music.select("battle");
+		mixer.music.select("");
+		await wait();
+		expect(mixer.playing.get()).toEqual(["weather"]);
+		expect(audio("music").src).toBe("battle/song.mp3");
+		expect(audio("music").paused).toBe(true);
+	});
+
+	it("moves to a scene without interrupting what goes on", async () => {
+		const { mixer, category, audio } = await makeMixer({ fadeDuration: FADE });
+		mixer.music.select("tavern");
+		mixer.get("weather")?.select("windy");
+		mixer.get("street")?.select("market");
+		await wait(2 * FADE);
+		audio("weather").currentTime = 42;
+
+		mixer.music.playScene({ playlist: "battle", volume: 80 });
+		mixer.get("weather")?.playScene({ playlist: "windy", volume: 40 });
+		mixer.get("street")?.playScene({ playlist: null, volume: 10 });
+		await wait(FADE / 2);
+		// The weather only moves to its new volume
+		expect(audio("weather").volume).toBeCloseTo(0.35, 1);
+		await wait(2 * FADE);
+		expect(audio("weather").volume).toBeCloseTo(0.2);
+		expect(audio("weather").currentTime).toBe(42);
+		expect(audio("music").src).toBe("battle/song.mp3");
+		expect(audio("music").volume).toBeCloseTo(0.4);
+		// Left as it is
+		expect(audio("street").volume).toBe(0.5);
+		expect(category("street")).toMatchObject({
+			playlist: "market",
+			volume: 100,
+		});
 	});
 
 	it("still knows what was playing after it unloads, to resume it next time", async () => {
@@ -282,6 +357,48 @@ describe("changes in the settings", () => {
 		expect(category("music")?.playlist).toBe("tavern");
 		expect(category("weather")?.playlist).toBe("");
 		expect(Notice.messages).toEqual([]);
+	});
+
+	it("keeps scenes in step with moved and removed playlists", async () => {
+		const { settings, plugin } = await makeMixer();
+		const play = (playlist: string | null, volume = 50) => ({
+			playlist,
+			volume,
+		});
+		await saveScene(plugin, {
+			id: "s1",
+			name: "Windy city",
+			categories: { weather: play("windy", 30), street: play("") },
+		});
+		await saveScene(plugin, {
+			id: "s2",
+			name: "Windy market",
+			categories: { weather: play("windy"), street: play("market") },
+		});
+
+		// It plays in its new category, unless that one plays something else
+		await savePlaylist(plugin, {
+			...settings.playlists[2],
+			category: "street",
+		});
+		expect(settings.scenes[0].categories).toEqual({
+			weather: play("", 30),
+			street: play("windy", 30),
+		});
+		expect(settings.scenes[1].categories).toEqual({
+			weather: play(""),
+			street: play("market"),
+		});
+
+		await removePlaylist(plugin, "market");
+		expect(settings.scenes[1].categories.street).toEqual(play(""));
+		await removeCategory(plugin, "street");
+		expect(settings.scenes[1].categories).toEqual({ weather: play("") });
+
+		settings.activeScene = "s1";
+		await removeScene(plugin, "s1");
+		expect(settings.scenes.map(({ id }) => id)).toEqual(["s2"]);
+		expect(settings.activeScene).toBe("");
 	});
 
 	it("applies an edited folder and volume to a playlist that's playing", async () => {

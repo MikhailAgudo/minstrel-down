@@ -7,7 +7,7 @@ import Store from "src/Utils/Store";
  * Plays all categories together, with one channel each.
  */
 export default class Mixer extends Component {
-	/** Ids of the categories that are playing */
+	/** Ids of the categories that are playing, or about to */
 	playing: Store<string[]> = new Store<string[]>([]);
 	/** The music's channel, which always exists */
 	readonly music: Channel;
@@ -46,7 +46,7 @@ export default class Mixer extends Component {
 	private addChannel(categoryId: string): Channel {
 		const channel = this.addChild(new Channel(categoryId, this.context));
 		channel.register(
-			channel.player.status.subscribe(() => this.publishPlaying())
+			channel.isOn.subscribe(() => this.publishPlaying())
 		);
 		this.channels.set(categoryId, channel);
 		return channel;
@@ -54,9 +54,8 @@ export default class Mixer extends Component {
 
 	private publishPlaying() {
 		const playing = Array.from(this.channels.values())
-			.filter((channel) => channel.player.isPlaying)
+			.filter((channel) => channel.isOn.get())
 			.map((channel) => channel.categoryId);
-		// The status also changes with every track, which doesn't matter here
 		if (playing.join() !== this.playing.get().join()) {
 			this.playing.set(playing);
 		}
@@ -71,14 +70,24 @@ export default class Mixer extends Component {
 	}
 
 	/**
-	 * Index every selected playlist, then load what was playing last time, and play if autoplay is on.
+	 * Index every selected playlist, then load what was selected last time. With autoplay, what was playing
+	 * plays again, or the music when nothing was.
 	 */
 	async restore() {
+		const { autoplay, categories } = this.context.settings();
+		const wasPlaying = categories
+			.filter((category) => category.playing)
+			.map(({ id }) => id);
+		if (wasPlaying.length === 0) {
+			wasPlaying.push(MUSIC_CATEGORY_ID);
+		}
 		const channels = Array.from(this.channels.values());
 		await Promise.all(
 			channels.map((channel) => channel.library.refresh("background"))
 		);
-		channels.forEach((channel) => channel.restore());
+		channels.forEach((channel) =>
+			channel.restore(autoplay && wasPlaying.includes(channel.categoryId))
+		);
 	}
 
 	/**

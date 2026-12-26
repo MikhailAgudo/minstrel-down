@@ -3,6 +3,7 @@ import { cleanFolders } from "src/Playlists";
 import { Category, Playlist } from "src/Types/Interfaces";
 import { FolderSuggest } from "src/Utils/FolderSuggest";
 import { folderExists } from "src/Utils/folders";
+import { isSameName } from "src/Utils/names";
 import { addLabeledSlider } from "src/Utils/settingControls";
 import {
 	getMusicFilesInFolder,
@@ -245,13 +246,12 @@ class EditPlaylistModal extends Modal {
 	}
 
 	private hasDuplicateName(): boolean {
-		const name = this.playlist.name.trim().toLowerCase();
+		const { name, category } = this.playlist;
 		return (
-			name !== "" &&
+			name.trim() !== "" &&
 			this.otherPlaylists.some(
 				(other) =>
-					other.category === this.playlist.category &&
-					other.name.trim().toLowerCase() === name
+					other.category === category && isSameName(other.name, name)
 			)
 		);
 	}

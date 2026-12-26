@@ -14,17 +14,20 @@ import CategoryModal, {
 } from "src/CategoryModal/CategoryModal";
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
 import EditPlaylistModal from "src/EditPlaylistModal/EditPlaylistModal";
+import EditSceneModal from "src/EditSceneModal/EditSceneModal";
 import { cleanFolders, createPlaylist, hasFolders } from "src/Playlists";
+import { captureCategories, describeSceneCategories } from "src/Scenes/scenes";
 import {
 	addCategory,
 	addPlaylists,
 	removeCategory,
 	removePlaylist,
+	removeScene,
 	renameCategory,
 	savePlaylist,
 } from "src/Settings/edits";
 import { MAX_FADE_DURATION } from "src/Settings/settingsData";
-import { Category, Playlist } from "src/Types/Interfaces";
+import { Category, Playlist, Scene } from "src/Types/Interfaces";
 import { addLabeledSlider } from "src/Utils/settingControls";
 
 /** One playlist per subfolder, named after it */
@@ -66,6 +69,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		containerEl.empty();
 
 		this.displayCategories(containerEl);
+		this.displayScenes(containerEl);
 		this.displayPlayback(containerEl);
 		this.displayStatusBar(containerEl);
 	}
@@ -322,6 +326,75 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 	}
 
 	/**
+	 * The saved scenes, with buttons to play, edit and remove them.
+	 */
+	private displayScenes(containerEl: HTMLElement) {
+		const { settings, mixer } = this.plugin;
+		new Setting(containerEl).setName("Scenes").setHeading();
+		containerEl.createEl("p", {
+			cls: "setting-item-description",
+			text: "A scene sets every category at once. The easiest way to make one is in the mixer: play what you want to hear, then save it as a scene.",
+		});
+
+		settings.scenes.forEach((scene) => this.displayScene(containerEl, scene));
+
+		new Setting(containerEl).addButton((component) =>
+			component
+				.setButtonText("Add scene")
+				.setCta()
+				.onClick(() =>
+					this.openSceneModal(
+						{
+							id: uuidv4(),
+							name: "",
+							categories: captureCategories(settings, mixer.playing.get()),
+						},
+						true
+					)
+				)
+		);
+	}
+
+	private displayScene(containerEl: HTMLElement, scene: Scene) {
+		new Setting(containerEl)
+			.setName(scene.name)
+			.setDesc(describeSceneCategories(this.plugin.settings, scene))
+			.addButton((component) =>
+				component.setButtonText("Play").onClick(() => {
+					this.plugin.playScene(scene.id);
+					this.display();
+				})
+			)
+			.addButton((component) =>
+				component
+					.setButtonText("Edit")
+					.onClick(() => this.openSceneModal(scene, false))
+			)
+			.addExtraButton((component) =>
+				component
+					.setIcon("trash-2")
+					.setTooltip("Remove scene")
+					.onClick(() =>
+						new ConfirmModal(
+							this.app,
+							() => this.apply(removeScene(this.plugin, scene.id)),
+							"Remove scene",
+							`This will remove the scene "${scene.name}". Its playlists stay. Are you sure?`,
+							"Remove"
+						).open()
+					)
+			);
+	}
+
+	private openSceneModal(scene: Scene, isNew: boolean) {
+		new EditSceneModal(this.plugin, {
+			scene,
+			isNew,
+			onSaved: () => this.display(),
+		}).open();
+	}
+
+	/**
 	 * Show the settings again once a change is made.
 	 */
 	private async apply(change: Promise<void> | undefined) {
@@ -349,7 +422,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Autoplay")
-			.setDesc("Start playing when Obsidian starts.")
+			.setDesc("When Obsidian starts, go on with what was playing.")
 			.addToggle((component) => {
 				component.setValue(settings.autoplay);
 				component.onChange((value) => {
