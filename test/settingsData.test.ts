@@ -231,7 +231,7 @@ describe("migrateSettings", () => {
 				{ name: "no id" },
 			],
 			playlists: [
-				{ id: "a", name: "A", folders: ["A", 3], volume: 250 },
+				{ id: "a", name: "A", folders: ["A", 3], songs: ["a.mp3", null], volume: 250 },
 				{ id: "b", name: "B", folders: ["B"], category: "gone" },
 				null,
 				{ name: "no id" },
@@ -245,7 +245,8 @@ describe("migrateSettings", () => {
 			createCategory("weather", ""),
 		]);
 		expect(result.settings.playlists).toEqual([
-			createPlaylist("a", "A", ["A"]),
+			{ ...createPlaylist("a", "A", ["A"]), songs: ["a.mp3"] },
+			// Saved before playlists could have single songs
 			createPlaylist("b", "B", ["B"]),
 		]);
 		expect(result.settings.volume).toBe(0);

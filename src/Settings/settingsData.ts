@@ -328,9 +328,8 @@ function normalizePlaylists(
 			findCategory({ categories }, playlist.category)
 				? playlist.category
 				: MUSIC_CATEGORY_ID,
-		folders: Array.isArray(playlist.folders)
-			? playlist.folders.filter(isString)
-			: [],
+		folders: getStrings(playlist.folders),
+		songs: getStrings(playlist.songs),
 		includeSubfolders: playlist.includeSubfolders !== false,
 		volume: clampVolume(playlist.volume, DEFAULT_PLAYLIST_VOLUME),
 	}));
@@ -347,6 +346,11 @@ function getRecordsWithId(list: unknown): (RawData & { id: string })[] {
 			typeof entry === "object" &&
 			isString((entry as RawData).id)
 	);
+}
+
+/** The entries of a saved list that are text */
+function getStrings(list: unknown): string[] {
+	return Array.isArray(list) ? list.filter(isString) : [];
 }
 
 function isString(value: unknown): value is string {

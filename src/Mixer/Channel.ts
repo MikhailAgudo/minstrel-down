@@ -186,14 +186,14 @@ export default class Channel extends Component {
 	}
 
 	/**
-	 * A playlist's folders, subfolder option or volume were edited.
+	 * A playlist's folders, songs, subfolder option or volume were edited.
 	 */
-	onPlaylistEdited(playlistId: string, foldersChanged: boolean) {
+	onPlaylistEdited(playlistId: string, sourcesChanged: boolean) {
 		if (playlistId !== this.playlistId) {
 			return;
 		}
 		this.player.updateVolume();
-		if (foldersChanged) {
+		if (sourcesChanged) {
 			this.library.refresh("switch");
 		}
 	}

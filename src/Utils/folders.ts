@@ -1,5 +1,5 @@
 import { App, TFolder } from "obsidian";
-import { cleanFolders } from "src/Playlists";
+import { cleanPaths } from "src/Playlists";
 import { Playlist } from "src/Types/Interfaces";
 import { getMusicFilesInFolder } from "src/Utils/musicFiles";
 import { sortByName } from "src/Utils/names";
@@ -38,7 +38,7 @@ export function scanSubfolders(
 			.filter((child): child is TFolder => child instanceof TFolder)
 			.filter((folder) => getMusicFilesInFolder(app, folder.path).length > 0)
 	);
-	const playedFolders = playlists.flatMap(({ folders }) => cleanFolders(folders));
+	const playedFolders = playlists.flatMap(({ folders }) => cleanPaths(folders));
 	const subfolders = withMusic.filter(
 		(folder) => !playedFolders.includes(folder.path)
 	);

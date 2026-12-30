@@ -134,7 +134,19 @@ button.minstrel-button-disabled {
 	}
 }
 
-.minstrel-folder-row .setting-item-control {
+.minstrel-source-suggestion {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+
+	.minstrel-source-suggestion-icon {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--text-muted);
+	}
+}
+
+.minstrel-source-row .setting-item-control {
 	flex-grow: 1;
 
 	input[type="text"] {

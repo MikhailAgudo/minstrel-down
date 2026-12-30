@@ -4,8 +4,8 @@ import { isSameName } from "src/Utils/names";
 import { movePath } from "src/Utils/paths";
 
 /**
- * Helpers for finding playlists and their folders. Every playlist is a name and one or more vault folders,
- * and belongs to one category. Which playlist is selected is stored in its category.
+ * Helpers for finding playlists and their sources. Every playlist is a name and one or more vault folders or
+ * songs, and belongs to one category. Which playlist is selected is stored in its category.
  */
 
 /** The part of the settings these helpers need */
@@ -26,6 +26,7 @@ export function createPlaylist(
 		name,
 		category,
 		folders,
+		songs: [],
 		includeSubfolders: true,
 		volume: DEFAULT_PLAYLIST_VOLUME,
 	};
@@ -56,34 +57,24 @@ export function findPlaylistByName(
 }
 
 /**
- * The folders a playlist plays from, trimmed, without empty entries. Empty when the playlist doesn't exist.
+ * The folders or songs of a playlist, trimmed, without empty entries and duplicates.
  */
-export function getPlaylistFolders(
-	settings: PlaylistSettings,
-	playlistId: string
-): string[] {
-	const playlist = findPlaylist(settings, playlistId);
-	return playlist ? cleanFolders(playlist.folders) : [];
-}
-
-export function cleanFolders(folders: string[]): string[] {
-	return Array.from(
-		new Set(folders.map((folder) => folder.trim()).filter(Boolean))
-	);
+export function cleanPaths(paths: string[]): string[] {
+	return Array.from(new Set(paths.map((path) => path.trim()).filter(Boolean)));
 }
 
 /**
- * Whether the playlist has at least one folder to play from.
+ * Whether the playlist has at least one folder or song to play.
  */
-export function hasFolders(playlist: Playlist): boolean {
-	return cleanFolders(playlist.folders).length > 0;
+export function hasSources({ folders, songs }: Playlist): boolean {
+	return cleanPaths([...folders, ...songs]).length > 0;
 }
 
 /**
- * Playlists that can be played: the ones with at least one folder.
+ * Playlists that can be played: the ones with at least one folder or song.
  */
 export function getPlayablePlaylists(settings: PlaylistSettings): Playlist[] {
-	return settings.playlists.filter(hasFolders);
+	return settings.playlists.filter(hasSources);
 }
 
 /**
@@ -99,7 +90,7 @@ export function getPlayablePlaylistsIn(
 }
 
 /**
- * Whether a playlist can be selected in a category: it exists, belongs to it, and has a folder.
+ * Whether a playlist can be selected in a category: it exists, belongs to it, and has a folder or song.
  */
 export function isSelectable(
 	settings: PlaylistSettings,
@@ -146,24 +137,26 @@ export function clampVolume(volume: unknown, fallback = 100): number {
 }
 
 /**
- * Points every playlist folder that was `oldPath`, or inside it, at `newPath`.
+ * Points every playlist folder and song that was `oldPath`, or inside it, at `newPath`.
  * Returns whether anything changed.
  */
-export function renameFolderInPlaylists(
+export function renamePathInPlaylists(
 	settings: PlaylistSettings,
 	oldPath: string,
 	newPath: string
 ): boolean {
 	let changed = false;
+	const move = (path: string) => {
+		const moved = movePath(path, oldPath, newPath);
+		if (moved !== path) {
+			changed = true;
+		}
+		return moved;
+	};
 
 	settings.playlists.forEach((playlist) => {
-		playlist.folders = playlist.folders.map((folder) => {
-			const moved = movePath(folder, oldPath, newPath);
-			if (moved !== folder) {
-				changed = true;
-			}
-			return moved;
-		});
+		playlist.folders = playlist.folders.map(move);
+		playlist.songs = playlist.songs.map(move);
 	});
 
 	return changed;

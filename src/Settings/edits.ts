@@ -77,18 +77,19 @@ export async function savePlaylist(
 		return;
 	}
 	const previous = settings.playlists[index];
-	const foldersChanged =
+	const sourcesChanged =
 		previous.includeSubfolders !== playlist.includeSubfolders ||
-		previous.folders.join("\n") !== playlist.folders.join("\n");
+		previous.folders.join("\n") !== playlist.folders.join("\n") ||
+		previous.songs.join("\n") !== playlist.songs.join("\n");
 	settings.playlists[index] = playlist;
 	updateScenePlaylists(settings);
 	await plugin.saveSettings();
 	await updateSelection(plugin);
 
-	// Pick up the new folders' songs and the new volume if this playlist is playing
+	// Pick up the new songs and volume if this playlist is playing
 	plugin.mixer
 		.get(playlist.category)
-		?.onPlaylistEdited(playlist.id, foldersChanged);
+		?.onPlaylistEdited(playlist.id, sourcesChanged);
 }
 
 export async function removePlaylist(

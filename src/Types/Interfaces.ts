@@ -30,7 +30,7 @@ export interface SceneCategory {
 	volume: number;
 }
 
-/** A playlist the user created from one or more vault folders */
+/** A playlist the user created from vault folders, single songs, or both */
 export interface Playlist {
 	id: string;
 	name: string;
@@ -38,6 +38,8 @@ export interface Playlist {
 	category: string;
 	/** Vault folders the playlist plays from. "/" is the whole vault. */
 	folders: string[];
+	/** Vault paths of single songs the playlist also plays */
+	songs: string[];
 	/** Whether music in subfolders of those folders is included */
 	includeSubfolders: boolean;
 	/** 0 to 100, relative to its category's volume */
