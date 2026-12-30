@@ -11,6 +11,18 @@ function clamp(volume: number): number {
 }
 
 /**
+ * How far a fade has come (0 to 1) after a part of its duration.
+ *
+ * Two sounds that cross over at half their volume together sound quieter than either alone. With these curves,
+ * the loudness stays the same: the one that fades out leaves slowly at first, and the one that fades in rises
+ * quickly at first ("equal power").
+ */
+function fadeCurve(progress: number, isRising: boolean): number {
+	const rise = (part: number) => Math.sin((part * Math.PI) / 2);
+	return isRising ? rise(progress) : 1 - rise(1 - progress);
+}
+
+/**
  * Fades an audio element's volume. Starting a new fade, or cancel(), stops the one in progress.
  */
 export default class VolumeFader {
@@ -31,9 +43,14 @@ export default class VolumeFader {
 	 *
 	 * @param getTarget read at every step, so a volume change during a fade in is followed
 	 * @param duration in milliseconds. 0 or less sets the volume at once.
+	 * @param isReady the fade waits at the current volume until this returns true
 	 * @returns true when the fade finished, false when another fade or cancel() interrupted it
 	 */
-	fadeTo(getTarget: () => number, duration: number): Promise<boolean> {
+	fadeTo(
+		getTarget: () => number,
+		duration: number,
+		isReady: () => boolean = () => true
+	): Promise<boolean> {
 		this.cancel();
 
 		if (duration <= 0) {
@@ -42,15 +59,21 @@ export default class VolumeFader {
 		}
 
 		const startVolume = this.audio.volume;
-		const startTime = Date.now();
+		let startTime = Date.now();
 
 		return new Promise((resolve) => {
 			this.resolveFade = resolve;
 			this.timer = setInterval(() => {
+				if (!isReady()) {
+					startTime = Date.now();
+					return;
+				}
 				const progress = Math.min((Date.now() - startTime) / duration, 1);
 				const target = clamp(getTarget());
 				this.audio.volume = clamp(
-					startVolume + (target - startVolume) * progress
+					startVolume +
+						(target - startVolume) *
+							fadeCurve(progress, target > startVolume)
 				);
 				if (progress >= 1) {
 					this.finish(true);

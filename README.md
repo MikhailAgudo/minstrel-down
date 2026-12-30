@@ -9,7 +9,7 @@ Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-s
 - **Playlists from folders.** Each playlist plays the music files in one or more folders, with or without their subfolders, at its own volume. Supported formats are MP3, FLAC, OGG, Opus, M4A, AAC, WAV and WebM.
 - **Categories that play together.** Next to the music, make categories such as Weather, Surroundings or Creatures. Each plays one of its playlists at a time, in random order and with its own volume, and all of them play at once: tavern music, with light rain and a busy street under it. A background playlist of a single file loops without a gap.
 - **Note buttons and links.** A `minstrel` code block in a note becomes a button that starts a scene, or a playlist in one or more categories. `obsidian://minstrel` links do the same from anywhere, such as a Stream Deck or a launcher.
-- **Fades.** Sounds fade out and in when you skip, switch playlists, pause or play. The length is a setting; 0 turns it off.
+- **Crossfades.** When you skip, switch playlists or change scenes, the old sound fades out while the new one fades in, without a dip in between. Pausing and playing fade too. The length is a setting; 0 turns it off.
 - **Media keys.** Keyboard media keys, headset buttons and the system's media overlay control the music and show what's playing.
 - **Shuffle.** Every song in a playlist plays once before any song repeats, a song never comes back within 10 songs (or half the playlist, for playlists under 20 songs), and a playlist doesn't always start with the same song. Previous and next move back and forth through what was played.
 - **Scenes.** Save what's playing as a scene, such as Tavern at night, and get every category back with one click: playlists, volumes and what's off. Adjust anything while it plays, then click the scene again to reset it, or update it to keep the change.
@@ -133,7 +133,7 @@ How the code is organized:
 | --- | --- |
 | `main.ts` | Plugin entry point. Loads settings and wires the parts together. |
 | `src/Library/` | Indexes playlist folders and caches song metadata in `metadata-cache.json`. |
-| `src/Player/` | The audio player, the shuffle queue and volume fades. |
+| `src/Player/` | The audio player, its decks (one per sound while two overlap), the shuffle queue and volume fades. |
 | `src/Mixer/` | Plays all categories together. Each has a channel: one library and one player. |
 | `src/MediaSession/` | Media keys and the system media overlay. |
 | `src/Commands/` | The command palette commands, including those of each category, playlist and scene. |

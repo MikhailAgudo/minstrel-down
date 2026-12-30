@@ -435,7 +435,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 			new Setting(containerEl)
 				.setName("Fade")
 				.setDesc(
-					"Fade out and in when skipping, switching playlists, pausing and playing. Set to 0 to turn fading off."
+					"How long the old and new sounds overlap when skipping, switching playlists or changing scenes, and how long pausing and playing take to fade. Set to 0 to turn fading off."
 				),
 			{
 				min: 0,
