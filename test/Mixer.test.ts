@@ -81,7 +81,7 @@ const makeMixer = async (changes: Partial<MinstrelSettings> = {}) => {
 		settings.categories.find((entry) => entry.id === id);
 	const audio = (id: string) =>
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		(mixer.get(id)?.player as any)?.audio as FakeAudio;
+		(mixer.get(id)?.player as any)?.deck.audio as FakeAudio;
 	return { mixer, settings, plugin, category, audio, save };
 };
 
@@ -89,7 +89,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	vi.stubGlobal("Audio", FakeAudio);
 	Notice.messages = [];
-	FakeAudio.broken = new Set();
+	FakeAudio.reset();
 });
 
 afterEach(() => {
@@ -124,16 +124,18 @@ describe("Mixer", () => {
 		mixer.music.select("tavern");
 		mixer.get("weather")?.select("windy");
 		await wait(2 * FADE);
+		const weatherAudio = audio("weather");
 
 		mixer.get("weather")?.select("");
 		expect(category("weather")?.playlist).toBe("");
 		expect(mixer.playing.get()).toEqual(["music"]);
 		await wait(FADE / 2);
 		// Still fading out
-		expect(audio("weather").volume).toBeCloseTo(0.25, 1);
+		expect(weatherAudio.paused).toBe(false);
+		expect(weatherAudio.volume).toBeCloseTo(0.35, 1);
 		await wait(FADE);
-		expect(audio("weather").paused).toBe(true);
-		expect(audio("weather").src).toBe("");
+		expect(weatherAudio.paused).toBe(true);
+		expect(weatherAudio.src).toBe("");
 		expect(audio("music").paused).toBe(false);
 		expect(audio("music").volume).toBe(0.5);
 	});
@@ -167,7 +169,9 @@ describe("Mixer", () => {
 		weather?.select("windy");
 		await wait(3 * FADE);
 		expect(audio("weather").src).toBe("windy/song.mp3");
-		expect(audio("weather").paused).toBe(false);
+		expect(FakeAudio.all.filter(({ paused }) => !paused)).toEqual([
+			audio("weather"),
+		]);
 	});
 
 	it("multiplies the volumes of everything, the category and the playlist", async () => {
@@ -251,14 +255,19 @@ describe("Mixer", () => {
 		mixer.get("street")?.select("market");
 		await wait(2 * FADE);
 		audio("weather").currentTime = 42;
+		const tavernAudio = audio("music");
 
 		mixer.music.playScene({ playlist: "battle", volume: 80 });
 		mixer.get("weather")?.playScene({ playlist: "windy", volume: 40 });
 		mixer.get("street")?.playScene({ playlist: null, volume: 10 });
 		await wait(FADE / 2);
 		// The weather only moves to its new volume
-		expect(audio("weather").volume).toBeCloseTo(0.35, 1);
+		expect(audio("weather").volume).toBeCloseTo(0.4, 1);
+		// The music crosses over
+		expect(tavernAudio.volume).toBeCloseTo(0.35, 1);
+		expect(audio("music").volume).toBeCloseTo(0.28, 1);
 		await wait(2 * FADE);
+		expect(tavernAudio.paused).toBe(true);
 		expect(audio("weather").volume).toBeCloseTo(0.2);
 		expect(audio("weather").currentTime).toBe(42);
 		expect(audio("music").src).toBe("battle/song.mp3");

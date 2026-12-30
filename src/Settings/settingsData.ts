@@ -47,7 +47,7 @@ export interface MinstrelSettings {
 	compactStatusBar: boolean;
 	/** Path of the current song of the music, restored on startup */
 	currentTrackPath?: string;
-	/** How long tracks fade out and in when skipping, switching playlists or pausing, in milliseconds. 0 turns fading off. */
+	/** How long tracks cross over when skipping or switching playlists, and fade when pausing or playing, in milliseconds. 0 turns fading off. */
 	fadeDuration: number;
 }
 

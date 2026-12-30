@@ -98,7 +98,11 @@ export function debounce<T extends unknown[], V>(
 	return debouncer;
 }
 
-export const Platform = { isDesktopApp: true, isMobile: false };
+export const Platform = {
+	isDesktopApp: true,
+	isMobile: false,
+	isIosApp: false,
+};
 
 /** Records every notice, so tests can check what the user was told */
 export class Notice {
