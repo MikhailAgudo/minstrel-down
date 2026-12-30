@@ -4,6 +4,7 @@ import { isMusicCategory } from "src/Categories";
 import MixerPopover from "src/MixerPanel/MixerPopover";
 import { MIXER_ICON } from "src/MixerPanel/MixerView";
 import { findPlaylist } from "src/Playlists";
+import { findScene, getSceneStatus } from "src/Scenes/scenes";
 import { PLAYER_STATE } from "src/Types/Enums";
 import { PlayerStatus } from "src/Types/Interfaces";
 
@@ -17,6 +18,8 @@ export default class StatusBarControls extends Component {
 	private playButton: HTMLButtonElement;
 	private pauseButton: HTMLButtonElement;
 	private mixerButton: HTMLButtonElement;
+	/** The scene's name, on the mixer button */
+	private sceneLabel: HTMLSpanElement;
 	/** The mixer panel, while it's open above the status bar */
 	private mixerPopover?: MixerPopover;
 	private nowPlayingRoot: HTMLDivElement;
@@ -60,6 +63,9 @@ export default class StatusBarControls extends Component {
 			"Mixer",
 			"minstrel-statusbar-mixerbutton"
 		);
+		this.sceneLabel = this.mixerButton.createSpan({
+			cls: "minstrel-statusbar-scene",
+		});
 		this.mixerButton.setAttr("aria-expanded", "false");
 		this.mixerButton.onclick = () => this.toggleMixer();
 
@@ -121,6 +127,7 @@ export default class StatusBarControls extends Component {
 	 */
 	updateLayout() {
 		const { compactStatusBar, scrollSongTitle } = this.plugin.settings;
+		this.sceneLabel.toggle(!compactStatusBar);
 		this.nowPlayingRoot.toggle(!compactStatusBar);
 		this.volumeIcons.toggle(!compactStatusBar);
 		this.volumeSlider.toggle(!compactStatusBar);
@@ -190,8 +197,8 @@ export default class StatusBarControls extends Component {
 	}
 
 	/**
-	 * The mixer button's tooltip lists every category that's on, and the song, which matters most in compact
-	 * mode. The button is highlighted while anything plays under the music.
+	 * The mixer button shows the scene. Its tooltip also lists every category that's on, and the song, which
+	 * matters most in compact mode. It's highlighted while anything plays under the music.
 	 */
 	private showSelection() {
 		const { settings, mixer } = this.plugin;
@@ -207,7 +214,16 @@ export default class StatusBarControls extends Component {
 		if (this.songTitle) {
 			lines.push(`Song: ${this.songTitle}`);
 		}
-		this.mixerButton.setAttr("aria-label", ["Mixer", ...lines].join("\n"));
+
+		const scene = findScene(settings, settings.activeScene);
+		const isAdjusted =
+			scene && getSceneStatus(settings, playing, scene).changes.length > 0;
+		const sceneText = scene
+			? `${scene.name}${isAdjusted ? " (adjusted)" : ""}`
+			: "";
+		this.sceneLabel.setText(sceneText);
+		lines.unshift(scene ? `Scene: ${sceneText}` : "Mixer");
+		this.mixerButton.setAttr("aria-label", lines.join("\n"));
 		this.mixerButton.toggleClass(
 			"is-active",
 			settings.categories.some(

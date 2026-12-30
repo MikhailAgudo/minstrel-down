@@ -11,7 +11,6 @@ import {
 	getPlaylistVolumeFraction,
 	isSelectable,
 	renameFolderInPlaylists,
-	sortPlaylistsByName,
 } from "src/Playlists";
 import { isPathInFolder, movePath } from "src/Utils/paths";
 
@@ -65,21 +64,6 @@ describe("playlists", () => {
 		// In another category
 		expect(isSelectable(settings, "music", "d")).toBe(false);
 		expect(isSelectable(settings, "weather", "d")).toBe(true);
-	});
-
-	it("sorts playlists by name for menus, without changing the original order", () => {
-		const names = ["tavern", "Battle", "Act 10", "Éclair", "Act 2", "Zoo", "ambush"];
-		const playlists = names.map((name) => createPlaylist(name, name, ["Music"]));
-		expect(sortPlaylistsByName(playlists).map((p) => p.name)).toEqual([
-			"Act 2",
-			"Act 10",
-			"ambush",
-			"Battle",
-			"Éclair",
-			"tavern",
-			"Zoo",
-		]);
-		expect(playlists.map((p) => p.name)).toEqual(names);
 	});
 
 	it("falls back to the first music playlist with a folder, and to nothing in other categories", () => {

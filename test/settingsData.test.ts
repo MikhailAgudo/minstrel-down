@@ -44,7 +44,10 @@ describe("migrateSettings", () => {
 			...DEFAULT_SETTINGS,
 			settingsVersion: SETTINGS_VERSION,
 			currentTrackPath: "Music/a.mp3",
-			categories: makeCategories({ playlist: "tavern" }, { volume: 83 }),
+			categories: makeCategories(
+				{ playlist: "tavern", playing: true },
+				{ volume: 83 }
+			),
 			playlists: [
 				createPlaylist("tavern", "Tavern", ["Music/Tavern"]),
 				createPlaylist(MY_MUSIC_PLAYLIST_ID, "My Music", ["Music"]),
@@ -176,7 +179,7 @@ describe("migrateSettings", () => {
 			expect(settings.volume).toBe(80);
 			expect(settings.categories).toEqual(
 				makeCategories(
-					{ playlist: "tavern", volume: 50 },
+					{ playlist: "tavern", volume: 50, playing: true },
 					{ playlist: "rain", volume: 100, playing: true }
 				)
 			);
@@ -186,7 +189,7 @@ describe("migrateSettings", () => {
 			const { settings } = migrateSettings({ ...version3, ambiencePlaylist: "" });
 			expect(settings.volume).toBe(40);
 			expect(settings.categories).toEqual(
-				makeCategories({ playlist: "tavern" })
+				makeCategories({ playlist: "tavern", playing: true })
 			);
 		});
 
@@ -196,7 +199,7 @@ describe("migrateSettings", () => {
 				ambiencePlaylist: "tavern",
 			});
 			expect(settings.categories).toEqual(
-				makeCategories({ playlist: "tavern" })
+				makeCategories({ playlist: "tavern", playing: true })
 			);
 			expect(settings.playlists.map(({ category }) => category)).toEqual([
 				"music",
@@ -249,6 +252,45 @@ describe("migrateSettings", () => {
 		expect(result.settings.fadeDuration).toBe(5000);
 	});
 
+	it("repairs scenes", () => {
+		const { settings } = migrateSettings({
+			settingsVersion: SETTINGS_VERSION,
+			categories: makeCategories(),
+			playlists: [createPlaylist("tavern", "Tavern", ["Tavern"])],
+			scenes: [
+				{
+					id: "s1",
+					name: "Tavern",
+					categories: {
+						music: { playlist: "tavern", volume: 300 },
+						// Plays a playlist of another category
+						ambience: { playlist: "tavern", volume: 20 },
+						gone: { playlist: "x", volume: 20 },
+					},
+				},
+				{ id: "s2", categories: { music: { playlist: null } } },
+				"nonsense",
+			],
+			activeScene: "gone",
+		});
+		expect(settings.scenes).toEqual([
+			{
+				id: "s1",
+				name: "Tavern",
+				categories: {
+					music: { playlist: "tavern", volume: 100 },
+					ambience: { playlist: "", volume: 20 },
+				},
+			},
+			{
+				id: "s2",
+				name: "",
+				categories: { music: { playlist: null, volume: 100 } },
+			},
+		]);
+		expect(settings.activeScene).toBe("");
+	});
+
 	it("doesn't select a playlist of another category", () => {
 		const { settings } = migrateSettings({
 			settingsVersion: SETTINGS_VERSION,
@@ -284,6 +326,14 @@ describe("migrateSettings", () => {
 				},
 				createPlaylist("b", "B", ["B"], "weather"),
 			],
+			scenes: [
+				{
+					id: "s",
+					name: "S",
+					categories: { weather: { playlist: "b", volume: 10 } },
+				},
+			],
+			activeScene: "s",
 			fadeDuration: 0,
 		};
 		const result = migrateSettings(settings);

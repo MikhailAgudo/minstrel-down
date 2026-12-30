@@ -14,7 +14,7 @@ function makePlugin() {
 			next: vi.fn(),
 			previous: vi.fn(),
 		},
-		playScene: vi.fn(),
+		playRequest: vi.fn(),
 		setVolume: vi.fn(),
 		setMuted: vi.fn(),
 	};
@@ -27,18 +27,30 @@ describe("obsidian://minstrel links", () => {
 		messages().length = 0;
 	});
 
-	it("starts the scene named by its categories", () => {
+	it("plays the categories it names", () => {
 		const plugin = makePlugin();
 		handleMinstrelLink(plugin as unknown as MinstrelPlugin, {
 			action: "minstrel",
 			music: "Tavern",
 			Weather: "off",
 		});
-		expect(plugin.playScene).toHaveBeenCalledWith({
+		expect(plugin.playRequest).toHaveBeenCalledWith({
 			picks: [
 				{ key: "music", value: "Tavern" },
 				{ key: "weather", value: "off" },
 			],
+		});
+	});
+
+	it("plays a saved scene", () => {
+		const plugin = makePlugin();
+		handleMinstrelLink(plugin as unknown as MinstrelPlugin, {
+			action: "minstrel",
+			scene: "Tavern at night",
+		});
+		expect(plugin.playRequest).toHaveBeenCalledWith({
+			scene: "Tavern at night",
+			picks: [],
 		});
 	});
 
@@ -48,7 +60,7 @@ describe("obsidian://minstrel links", () => {
 			control: " Next ",
 		});
 		expect(plugin.player.next).toHaveBeenCalled();
-		expect(plugin.playScene).not.toHaveBeenCalled();
+		expect(plugin.playRequest).not.toHaveBeenCalled();
 
 		handleMinstrelLink(plugin as unknown as MinstrelPlugin, {
 			control: "mute",

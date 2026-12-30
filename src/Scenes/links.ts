@@ -1,7 +1,7 @@
 import { Notice } from "obsidian";
 import type MinstrelPlugin from "main";
 import { clampVolume } from "src/Playlists";
-import { sceneFromParams } from "src/Scenes/scene";
+import { isEmptyRequest, requestFromParams } from "src/Scenes/playRequest";
 
 /** What the `control` parameter of an obsidian://minstrel link can do */
 const LINK_CONTROLS: Record<string, (plugin: MinstrelPlugin) => void> = {
@@ -17,7 +17,7 @@ const LINK_CONTROLS: Record<string, (plugin: MinstrelPlugin) => void> = {
 /**
  * Handles an obsidian://minstrel link, such as obsidian://minstrel?music=Tavern&weather=Windy&volume=40
  *
- * - categories by name, `playlist` and `ambience` start a scene, like a note button (see scene.ts),
+ * - `scene`, categories by name, `playlist` and `ambience` work like in a note button (see playRequest.ts),
  * - `volume` sets the volume of everything (0 to 100),
  * - `control` is one of the keys of LINK_CONTROLS.
  *
@@ -27,9 +27,9 @@ export function handleMinstrelLink(
 	plugin: MinstrelPlugin,
 	params: Record<string, string>
 ) {
-	const scene = sceneFromParams(params);
-	if (scene.picks.length > 0) {
-		plugin.playScene(scene);
+	const request = requestFromParams(params);
+	if (!isEmptyRequest(request)) {
+		plugin.playRequest(request);
 	}
 
 	const volume = params.volume?.trim();

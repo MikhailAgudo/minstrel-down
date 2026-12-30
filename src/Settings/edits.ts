@@ -2,11 +2,12 @@ import { v4 as uuidv4 } from "uuid";
 import type MinstrelPlugin from "main";
 import { createCategory, findCategory } from "src/Categories";
 import { getFallbackPlaylistId, isSelectable } from "src/Playlists";
-import { Playlist } from "src/Types/Interfaces";
+import { updateScenePlaylists } from "src/Scenes/scenes";
+import { Playlist, Scene } from "src/Types/Interfaces";
 
 /**
- * Changes to the categories and playlists, made in the settings tab. Each one saves the settings and keeps
- * what's playing in step.
+ * Changes to the categories, playlists and scenes, made in the settings tab and the mixer panel. Each one
+ * saves the settings and keeps what's playing in step.
  */
 
 /**
@@ -49,6 +50,7 @@ export async function removeCategory(
 	settings.playlists = settings.playlists.filter(
 		({ category }) => category !== categoryId
 	);
+	settings.scenes.forEach((scene) => delete scene.categories[categoryId]);
 	plugin.mixer.sync();
 	await plugin.saveSettings();
 }
@@ -79,6 +81,7 @@ export async function savePlaylist(
 		previous.includeSubfolders !== playlist.includeSubfolders ||
 		previous.folders.join("\n") !== playlist.folders.join("\n");
 	settings.playlists[index] = playlist;
+	updateScenePlaylists(settings);
 	await plugin.saveSettings();
 	await updateSelection(plugin);
 
@@ -96,8 +99,33 @@ export async function removePlaylist(
 	settings.playlists = settings.playlists.filter(
 		({ id }) => id !== playlistId
 	);
+	updateScenePlaylists(settings);
 	await plugin.saveSettings();
 	await updateSelection(plugin);
+}
+
+/**
+ * Adds a scene, or replaces the one that has the same id.
+ */
+export async function saveScene(plugin: MinstrelPlugin, scene: Scene) {
+	const { settings } = plugin;
+	const exists = settings.scenes.some(({ id }) => id === scene.id);
+	settings.scenes = exists
+		? settings.scenes.map((other) => (other.id === scene.id ? scene : other))
+		: [...settings.scenes, scene];
+	await plugin.saveSettings();
+}
+
+/**
+ * Removes a scene. What's playing goes on.
+ */
+export async function removeScene(plugin: MinstrelPlugin, sceneId: string) {
+	const { settings } = plugin;
+	settings.scenes = settings.scenes.filter(({ id }) => id !== sceneId);
+	if (settings.activeScene === sceneId) {
+		settings.activeScene = "";
+	}
+	await plugin.saveSettings();
 }
 
 /**

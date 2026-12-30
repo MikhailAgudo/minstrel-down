@@ -28,14 +28,15 @@ import {
 } from "src/Playlists";
 import { handleMinstrelLink } from "src/Scenes/links";
 import SceneButton from "src/Scenes/SceneButton";
-import { Scene, resolveScene } from "src/Scenes/scene";
+import { PlayRequest, resolveRequest } from "src/Scenes/playRequest";
+import { findScene, getSceneCategory } from "src/Scenes/scenes";
 import {
 	MinstrelSettings,
 	migrateSettings,
 } from "src/Settings/settingsData";
 import { MinstrelSettingsTab } from "src/Settings/Settings";
 import { openPluginSettings } from "src/Utils/obsidianInternals";
-import { Category, LocalMusicFile } from "src/Types/Interfaces";
+import { Category, LocalMusicFile, Scene } from "src/Types/Interfaces";
 import Store from "src/Utils/Store";
 
 /**
@@ -67,7 +68,7 @@ export default class MinstrelPlugin extends Plugin {
 	muted = new Store(false);
 	private metadataCache!: MetadataCache;
 	private saveSettingsSoon!: Debouncer<[], Promise<void>>;
-	/** The commands of each category and playlist */
+	/** The commands of each category, playlist and scene */
 	private dynamicCommands = new DynamicCommands(this);
 
 	get library(): Library {
@@ -137,7 +138,6 @@ export default class MinstrelPlugin extends Plugin {
 				metadataCache: this.metadataCache,
 				getMasterVolume: () =>
 					this.muted.get() ? 0 : this.settings.volume / 100,
-				saveSettings: () => this.saveSettings(),
 				requestSaveSettings: () => this.requestSaveSettings(),
 				onMusicTrackChanged: () => this.onMusicTrackChanged(),
 			})
@@ -166,11 +166,11 @@ export default class MinstrelPlugin extends Plugin {
 		registerCommands(this);
 		this.dynamicCommands.sync();
 
-		// ```minstrel code blocks become buttons that start playlists
+		// ```minstrel code blocks become buttons that start scenes and playlists
 		this.registerMarkdownCodeBlockProcessor("minstrel", (source, el, ctx) => {
 			ctx.addChild(new SceneButton(this, el, source));
 		});
-		// obsidian://minstrel?music=Tavern&weather=Windy, for links, launchers and Stream Deck buttons
+		// obsidian://minstrel?scene=Tavern or ?music=Tavern&weather=Windy, for links, launchers and Stream Deck buttons
 		this.registerObsidianProtocolHandler("minstrel", (params) =>
 			handleMinstrelLink(this, params)
 		);
@@ -238,14 +238,53 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * Start what a note button or link asks for: a playlist in one or more categories.
+	 * Play a scene: every category moves to the playlist and volume it has there. Playing the scene that's
+	 * already playing undoes any changes made since.
+	 * @param selection playlists to play instead of the scene's, by category id. "" turns the category off.
+	 */
+	playScene(sceneId: string, selection = new Map<string, string>()) {
+		const scene = findScene(this.settings, sceneId);
+		if (!scene) {
+			return;
+		}
+		this.settings.activeScene = sceneId;
+		const categories: Scene["categories"] = {};
+		this.settings.categories.forEach((category) => {
+			const entry = getSceneCategory(scene, category);
+			categories[category.id] = {
+				...entry,
+				playlist: selection.get(category.id) ?? entry.playlist,
+			};
+		});
+		this.playCategories(categories);
+	}
+
+	/**
+	 * Move several categories to a playlist and volume at once.
+	 */
+	playCategories(categories: Scene["categories"]) {
+		Object.entries(categories).forEach(([categoryId, entry]) =>
+			this.mixer.get(categoryId)?.playScene(entry)
+		);
+		this.requestSaveSettings();
+	}
+
+	/**
+	 * Start what a note button or link asks for: a scene, or a playlist in one or more categories.
 	 * Names that don't match are reported in a notice.
 	 */
-	playScene(scene: Scene) {
-		const { selection, problems } = resolveScene(this.settings, scene);
-		selection.forEach((playlistId, categoryId) =>
-			this.selectPlaylist(categoryId, playlistId)
+	playRequest(request: PlayRequest) {
+		const { scene, selection, problems } = resolveRequest(
+			this.settings,
+			request
 		);
+		if (scene) {
+			this.playScene(scene.id, selection);
+		} else {
+			selection.forEach((playlistId, categoryId) =>
+				this.selectPlaylist(categoryId, playlistId)
+			);
+		}
 		if (problems.length > 0) {
 			new Notice(`Minstrel: ${problems.join(" ")}`);
 		}
@@ -335,9 +374,7 @@ export default class MinstrelPlugin extends Plugin {
 
 	private onVolumeChanged() {
 		this.mixer.updateVolume();
-		this.publishSettings();
-		// Dragging a slider changes the volume many times a second: don't write each one to disk
-		this.saveSettingsSoon();
+		this.requestSaveSettings();
 	}
 
 	setMuted(muted: boolean) {
@@ -426,9 +463,11 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
-	 * Save settings a moment later, for changes that come many at a time, such as dragging a slider.
+	 * Show changed settings everywhere at once, but save them a moment later. For changes that come many at a
+	 * time, such as dragging a slider, or a scene that switches every category.
 	 */
 	requestSaveSettings() {
+		this.publishSettings();
 		this.saveSettingsSoon();
 	}
 
@@ -437,7 +476,7 @@ export default class MinstrelPlugin extends Plugin {
 	 */
 	async saveSettings() {
 		this.publishSettings();
-		// Categories and playlists may have been added, renamed or removed
+		// Categories, playlists and scenes may have been added, renamed or removed
 		this.dynamicCommands.sync();
 		await this.saveData(this.settings);
 	}

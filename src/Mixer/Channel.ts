@@ -5,7 +5,8 @@ import type MetadataCache from "src/Library/MetadataCache";
 import Player from "src/Player/Player";
 import { getPlaylistVolumeFraction } from "src/Playlists";
 import type { MinstrelSettings } from "src/Settings/settingsData";
-import { Category } from "src/Types/Interfaces";
+import { Category, SceneCategory } from "src/Types/Interfaces";
+import Store from "src/Utils/Store";
 
 /** What the channels need from the plugin */
 export interface ChannelContext {
@@ -14,8 +15,7 @@ export interface ChannelContext {
 	metadataCache: MetadataCache;
 	/** The volume of all channels together, 0 to 1. 0 when muted. */
 	getMasterVolume: () => number;
-	saveSettings: () => void;
-	/** Saves a moment later, for changes that can come many at a time */
+	/** Shows the changed settings everywhere at once, and saves them a moment later */
 	requestSaveSettings: () => void;
 	/** Called whenever a different song of the music is loaded, or the loaded one is renamed */
 	onMusicTrackChanged: () => void;
@@ -29,6 +29,10 @@ export default class Channel extends Component {
 	readonly categoryId: string;
 	readonly library: Library;
 	readonly player: Player;
+	/** Whether it's playing, or will be once the playlist that was picked is indexed */
+	readonly isOn = new Store(false);
+	/** Whether the playlist that's being indexed should play after that */
+	private isStarting = false;
 	private context: ChannelContext;
 
 	constructor(categoryId: string, context: ChannelContext) {
@@ -63,17 +67,22 @@ export default class Channel extends Component {
 	}
 
 	onload() {
-		// Remember whether it's playing, whatever started or stopped it, to resume it with autoplay
-		this.register(
-			this.player.status.subscribe(() => {
-				const { category } = this;
-				const { isPlaying } = this.player;
-				if (category && category.playing !== isPlaying) {
-					category.playing = isPlaying;
-					this.context.requestSaveSettings();
-				}
-			})
-		);
+		this.register(this.player.status.subscribe(() => this.updateIsOn()));
+	}
+
+	/**
+	 * Whatever started or stopped it, tell the rest of the plugin, and remember it to resume with autoplay.
+	 */
+	private updateIsOn() {
+		const isOn = this.isStarting || this.player.isPlaying;
+		if (isOn === this.isOn.get()) {
+			return;
+		}
+		this.isOn.set(isOn);
+		if (this.category) {
+			this.category.playing = isOn;
+			this.context.requestSaveSettings();
+		}
 	}
 
 	private get isMusic(): boolean {
@@ -108,7 +117,9 @@ export default class Channel extends Component {
 	 */
 	async select(playlistId: string) {
 		if (!playlistId && this.isMusic) {
+			this.isStarting = false;
 			this.player.pause();
+			this.updateIsOn();
 			return;
 		}
 		if (playlistId && playlistId === this.playlistId) {
@@ -129,7 +140,9 @@ export default class Channel extends Component {
 			return;
 		}
 		category.playlist = playlistId;
-		this.context.saveSettings();
+		this.isStarting = Boolean(playlistId) && autoplay;
+		this.context.requestSaveSettings();
+		this.updateIsOn();
 
 		if (!playlistId) {
 			// The previous playlist fades out while its songs are cleared
@@ -138,24 +151,38 @@ export default class Channel extends Component {
 		await this.library.refresh("switch");
 		// The user may have picked yet another playlist while this one was indexing
 		if (playlistId && this.playlistId === playlistId) {
-			this.player.startPlaylist(autoplay);
+			// Read again rather than using `autoplay`: the music may have been turned off meanwhile
+			const isStarting = this.isStarting;
+			this.isStarting = false;
+			this.player.startPlaylist(isStarting);
+			this.updateIsOn();
 		}
 	}
 
 	/**
-	 * Load what was selected in the last session, and play it if autoplay is on. The background only plays if
-	 * it was playing.
+	 * Do what a scene says. A playlist that's playing already goes on, at the scene's volume.
 	 */
-	restore() {
-		const { autoplay, currentTrackPath } = this.context.settings();
-		if (this.isMusic) {
-			this.player.restore(currentTrackPath, autoplay);
-		} else {
-			this.player.restore(
-				undefined,
-				autoplay && Boolean(this.category?.playing)
-			);
+	async playScene({ playlist, volume }: SceneCategory) {
+		if (playlist === null || !this.category) {
+			return;
 		}
+		if (playlist) {
+			this.category.volume = volume;
+		}
+		if (playlist === this.playlistId) {
+			this.player.updateVolume(true);
+		}
+		await this.select(playlist);
+	}
+
+	/**
+	 * Load what was selected in the last session. The music goes on with the song that was playing.
+	 */
+	restore(autoplay: boolean) {
+		this.player.restore(
+			this.isMusic ? this.context.settings().currentTrackPath : undefined,
+			autoplay
+		);
 	}
 
 	/**
