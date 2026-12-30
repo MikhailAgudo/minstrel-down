@@ -3,6 +3,7 @@ import {
 	Notice,
 	Plugin,
 	TAbstractFile,
+	TFile,
 	WorkspaceLeaf,
 	debounce,
 } from "obsidian";
@@ -24,7 +25,7 @@ import PlaylistSuggestModal from "src/PlaylistPicker/PlaylistSuggestModal";
 import {
 	clampVolume,
 	findPlaylist,
-	renameFolderInPlaylists,
+	renamePathInPlaylists,
 } from "src/Playlists";
 import { handleMinstrelLink } from "src/Scenes/links";
 import SceneButton from "src/Scenes/SceneButton";
@@ -301,6 +302,14 @@ export default class MinstrelPlugin extends Plugin {
 	}
 
 	/**
+	 * A song's title from its tags, or its file name when it has none.
+	 */
+	async getSongTitle(file: TFile): Promise<string> {
+		const { title } = await this.metadataCache.get(file);
+		return title || file.basename;
+	}
+
+	/**
 	 * Open the Minstrel tab of Obsidian's settings.
 	 */
 	openSettings() {
@@ -313,7 +322,7 @@ export default class MinstrelPlugin extends Plugin {
 	 */
 	private onPathRenamed(oldPath: string, newPath: string) {
 		this.metadataCache.rename(oldPath, newPath);
-		if (renameFolderInPlaylists(this.settings, oldPath, newPath)) {
+		if (renamePathInPlaylists(this.settings, oldPath, newPath)) {
 			this.saveSettings();
 		}
 		this.mixer.renamePath(oldPath, newPath);

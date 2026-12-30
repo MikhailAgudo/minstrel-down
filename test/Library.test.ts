@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Notice, TFile, TFolder } from "./obsidianMock";
 import Library, { LibraryOptions } from "src/Library/Library";
-import { createPlaylist } from "src/Playlists";
+import { createPlaylist, renamePathInPlaylists } from "src/Playlists";
 
 const folder = (path: string, children: (TFile | TFolder)[]) => {
 	const result = new TFolder(path);
@@ -20,7 +20,9 @@ const makeLibrary = (folders: TFolder[]) => {
 		app: {
 			vault: {
 				getAbstractFileByPath: (path: string) =>
-					folders.find((entry) => entry.path === path) ?? null,
+					[...folders, ...folders.flatMap(({ children }) => children)].find(
+						(entry) => entry.path === path
+					) ?? null,
 			},
 		} as unknown as LibraryOptions["app"],
 		settings: () => settings,
@@ -117,5 +119,41 @@ describe("Library", () => {
 		library.renamePath("Tavern/a.mp3", "Tavern/Ale.mp3");
 		expect(paths()).toEqual(["Tavern/Ale.mp3", "Tavern/b.mp3"]);
 		expect(library.tracks.get()[0].title).toBe("Ale");
+	});
+
+	it("follows a single song", async () => {
+		const thunder = new TFile("Sky/thunder.mp3");
+		const files = [thunder];
+		const { library, settings, reading, paths } = makeLibrary([
+			folder("Sky", files),
+		]);
+		settings.playlists[0].folders = [];
+		settings.playlists[0].songs = ["Sky/thunder.mp3"];
+		const refresh = async (reason: "background" | "switch") => {
+			const refreshed = library.refresh(reason);
+			reading.splice(0).forEach(({ finish }) => finish());
+			await refreshed;
+		};
+		await refresh("background");
+		expect(paths()).toEqual(["Sky/thunder.mp3"]);
+
+		// Only changes to the song itself, or a folder around it, matter
+		const refreshSoon = vi.spyOn(
+			library as unknown as { refreshSoon: () => void },
+			"refreshSoon"
+		);
+		library.onVaultChange(new TFile("Sky/hail.mp3") as never, "Sky/hail.mp3");
+		expect(refreshSoon).not.toHaveBeenCalled();
+		library.onVaultChange(thunder as never, "Sky/thunder.mp3");
+		library.onVaultChange(new TFolder("Sky") as never, "Sky");
+		expect(refreshSoon).toHaveBeenCalledTimes(2);
+
+		// Deleted, or renamed to something that isn't music
+		renamePathInPlaylists(settings, "Sky/thunder.mp3", "Sky/thunder.txt");
+		await refresh("switch");
+		expect(paths()).toEqual([]);
+		expect(Notice.messages).toEqual([
+			'Minstrel: The playlist "Sky" has nothing to play. There\'s no folder or music file "Sky/thunder.txt" in your vault.',
+		]);
 	});
 });

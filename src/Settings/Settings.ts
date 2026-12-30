@@ -15,7 +15,7 @@ import CategoryModal, {
 import ConfirmModal from "src/ConfirmModal/ConfirmModal";
 import EditPlaylistModal from "src/EditPlaylistModal/EditPlaylistModal";
 import EditSceneModal from "src/EditSceneModal/EditSceneModal";
-import { cleanFolders, createPlaylist, hasFolders } from "src/Playlists";
+import { cleanPaths, createPlaylist, hasSources } from "src/Playlists";
 import { captureCategories, describeSceneCategories } from "src/Scenes/scenes";
 import {
 	addCategory,
@@ -29,6 +29,7 @@ import {
 import { MAX_FADE_DURATION } from "src/Settings/settingsData";
 import { Category, Playlist, Scene } from "src/Types/Interfaces";
 import { addLabeledSlider } from "src/Utils/settingControls";
+import { describeMissingSources, getMissingSources } from "src/Utils/sources";
 
 /** One playlist per subfolder, named after it */
 function createSubfolderPlaylists(
@@ -41,15 +42,25 @@ function createSubfolderPlaylists(
 }
 
 /**
- * "Folders: Music/Tavern, Music/Inn (top level only) · Volume 80%"
+ * "Folders: Music/Tavern, Music/Inn (without subfolders) · Song: Audio/Fire.mp3 · Volume 80%"
  */
 function describePlaylist(playlist: Playlist): string {
-	const folders = cleanFolders(playlist.folders);
-	const parts = [
-		`${folders.length === 1 ? "Folder" : "Folders"}: ${
-			folders.join(", ") || "none"
-		}${playlist.includeSubfolders ? "" : " (without subfolders)"}`,
-	];
+	const folders = cleanPaths(playlist.folders);
+	const songs = cleanPaths(playlist.songs);
+	const parts: string[] = [];
+	if (folders.length > 0) {
+		parts.push(
+			`${folders.length === 1 ? "Folder" : "Folders"}: ${folders.join(", ")}${
+				playlist.includeSubfolders ? "" : " (without subfolders)"
+			}`
+		);
+	}
+	if (songs.length > 0) {
+		parts.push(`${songs.length === 1 ? "Song" : "Songs"}: ${songs.join(", ")}`);
+	}
+	if (parts.length === 0) {
+		parts.push("No folders or songs");
+	}
 	if (playlist.volume !== 100) {
 		parts.push(`Volume ${playlist.volume}%`);
 	}
@@ -81,7 +92,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		new Setting(containerEl).setName("Categories").setHeading();
 		containerEl.createEl("p", {
 			cls: "setting-item-description",
-			text: "Each category plays one playlist at a time, and all categories play together: music with rain and a busy street under it, for example. Each playlist plays the music files in one or more folders of your vault.",
+			text: "Each category plays one playlist at a time, and all categories play together: music with rain and a busy street under it, for example. Each playlist plays folders of music, single songs, or both, from your vault.",
 		});
 
 		this.plugin.settings.categories.forEach((category) =>
@@ -179,6 +190,14 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 					.onClick(() => this.openPlaylistModal(playlist, false))
 			);
 
+		const missing = getMissingSources(this.app, playlist);
+		if (missing.length > 0) {
+			setting.descEl.createDiv({
+				cls: "minstrel-folder-status minstrel-folder-status--error",
+				text: describeMissingSources(missing),
+			});
+		}
+
 		if (this.plugin.settings.categories.length > 1) {
 			setting.addExtraButton((component) =>
 				component
@@ -217,8 +236,8 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 			this.plugin.mixer.playing.get().includes(category.id);
 		component
 			.setButtonText(isOn ? "Turn off" : "Play")
-			// A playlist without folders (from an older version) has nothing to play until edited
-			.setDisabled(!hasFolders(playlist))
+			// A playlist without folders and songs (from an older version) has nothing to play until edited
+			.setDisabled(!hasSources(playlist))
 			.onClick(() =>
 				this.apply(
 					this.plugin.selectPlaylist(category.id, isOn ? "" : playlist.id)
@@ -255,6 +274,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 			isNew,
 			categories,
 			otherPlaylists: playlists.filter(({ id }) => id !== playlist.id),
+			getSongTitle: (song) => this.plugin.getSongTitle(song),
 			onSave: (edited) =>
 				this.apply(
 					isNew
@@ -455,7 +475,7 @@ export class MinstrelSettingsTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Re-index playlist")
 			.setDesc(
-				"Playlists update automatically when music files are added, removed or moved in their folder. Use this if the selected playlist seems out of date: it reads the title, artist and album of every song again."
+				"Playlists update automatically when their music files are added, removed or moved. Use this if the selected playlist seems out of date: it reads the title, artist and album of every song again."
 			)
 			.addExtraButton((component) => {
 				component.setIcon("folder-sync");

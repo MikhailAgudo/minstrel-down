@@ -9,14 +9,20 @@ import {
 	debounce,
 } from "obsidian";
 import type MetadataCache from "src/Library/MetadataCache";
-import { PlaylistSettings, findPlaylist, getPlaylistFolders } from "src/Playlists";
-import { LocalMusicFile } from "src/Types/Interfaces";
 import {
-	getMusicFilesInFolders,
-	isMusicPath,
-	moveSong,
-} from "src/Utils/musicFiles";
+	PlaylistSettings,
+	cleanPaths,
+	findPlaylist,
+	hasSources,
+} from "src/Playlists";
+import { LocalMusicFile, Playlist } from "src/Types/Interfaces";
+import { isMusicPath, moveSong } from "src/Utils/musicFiles";
 import { isPathInFolder } from "src/Utils/paths";
+import {
+	describeMissingSources,
+	getMissingSources,
+	getPlaylistFiles,
+} from "src/Utils/sources";
 import Store from "src/Utils/Store";
 
 /**
@@ -88,8 +94,8 @@ export default class Library extends Component {
 	}
 
 	/**
-	 * Re-index the selected playlist's folder. Only new or changed files are parsed; the rest come from the
-	 * metadata cache. The track that's playing isn't interrupted.
+	 * Re-index the selected playlist's folders and songs. Only new or changed files are parsed; the rest come
+	 * from the metadata cache. The track that's playing isn't interrupted.
 	 *
 	 * @param reason decides which notices are shown (see RefreshReason)
 	 */
@@ -132,11 +138,9 @@ export default class Library extends Component {
 	}
 
 	private async index(playlistId: string, reason: RefreshReason) {
-		const settings = this.options.settings();
-		const playlist = findPlaylist(settings, playlistId);
-		const folders = getPlaylistFolders(settings, playlistId);
+		const playlist = findPlaylist(this.options.settings(), playlistId);
 
-		if (!playlist || folders.length === 0) {
+		if (!playlist || !hasSources(playlist)) {
 			// Other categories can be off; no music playlist means there's nothing to play
 			if (reason !== "background" && this.options.isMusic) {
 				new Notice(
@@ -152,11 +156,7 @@ export default class Library extends Component {
 		}
 
 		const songs = await this.indexFiles(
-			getMusicFilesInFolders(
-				this.options.app,
-				folders,
-				playlist.includeSubfolders
-			),
+			getPlaylistFiles(this.options.app, playlist),
 			reason === "manual"
 		);
 
@@ -168,11 +168,7 @@ export default class Library extends Component {
 		this.tracks.set(songs);
 
 		if (songs.length === 0 && reason !== "background") {
-			new Notice(
-				`Minstrel: No music files were found in the ${
-					folders.length === 1 ? `folder "${folders[0]}"` : "folders"
-				} of the playlist "${playlist.name}".`
-			);
+			new Notice(`Minstrel: ${this.explainEmpty(playlist)}`);
 		} else if (reason === "manual") {
 			new Notice(
 				`Minstrel: "${playlist.name}" has ${songs.length} ${
@@ -180,6 +176,22 @@ export default class Library extends Component {
 				}.`
 			);
 		}
+	}
+
+	/**
+	 * Why a playlist has nothing to play.
+	 */
+	private explainEmpty(playlist: Playlist): string {
+		const missing = getMissingSources(this.options.app, playlist);
+		if (missing.length > 0) {
+			return `The playlist "${
+				playlist.name
+			}" has nothing to play. ${describeMissingSources(missing)}`;
+		}
+		const folders = cleanPaths(playlist.folders);
+		return `No music files were found in the ${
+			folders.length === 1 ? `folder "${folders[0]}"` : "folders"
+		} of the playlist "${playlist.name}".`;
 	}
 
 	/**
@@ -225,7 +237,7 @@ export default class Library extends Component {
 	}
 
 	/**
-	 * Schedules a refresh when a music file or folder changed in (or around) the playlist's folders.
+	 * Schedules a refresh when a music file or folder changed in (or around) the playlist's folders and songs.
 	 * Called by the plugin for every vault create, modify, delete and rename.
 	 */
 	onVaultChange(file: TAbstractFile, ...paths: string[]) {
@@ -234,17 +246,18 @@ export default class Library extends Component {
 			return;
 		}
 
-		const folders = getPlaylistFolders(
-			this.options.settings(),
-			this.playlistId
-		);
+		const playlist = findPlaylist(this.options.settings(), this.playlistId);
+		const sources = playlist
+			? cleanPaths([...playlist.folders, ...playlist.songs])
+			: [];
 
-		const affectsPlaylist = folders.some((folder) =>
+		const affectsPlaylist = sources.some((source) =>
 			paths.some(
 				(path) =>
-					isPathInFolder(path, folder) ||
-					// A folder containing the playlist folder was moved or deleted
-					(file instanceof TFolder && isPathInFolder(folder, path))
+					// Inside a playlist folder, or a playlist song itself
+					isPathInFolder(path, source) ||
+					// A folder containing the playlist folder or song was moved or deleted
+					(file instanceof TFolder && isPathInFolder(source, path))
 			)
 		);
 

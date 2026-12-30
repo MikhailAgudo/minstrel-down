@@ -1,12 +1,12 @@
 # Minstrel
 
-Minstrel is an [Obsidian](https://obsidian.md) plugin that plays music files stored in your vault. Each playlist is one or more folders, and you can switch playlists from the status bar, a hotkey or a button in a note while you write. It was made to set the mood during tabletop RPG sessions: switch from tavern music to battle music without leaving your notes, with rain and market noise playing underneath.
+Minstrel is an [Obsidian](https://obsidian.md) plugin that plays music files stored in your vault. Each playlist is made of folders, single songs, or both, and you can switch playlists from the status bar, a hotkey or a button in a note while you write. It was made to set the mood during tabletop RPG sessions: switch from tavern music to battle music without leaving your notes, with rain and market noise playing underneath.
 
 Minstrel is a fork of [Soundscapes](https://github.com/andrewmcgivery/obsidian-soundscapes) by Andrew McGivery. Instead of streaming from YouTube, it plays local files from your vault.
 
 ## Features
 
-- **Playlists from folders.** Each playlist plays the music files in one or more folders, with or without their subfolders, at its own volume. Supported formats are MP3, FLAC, OGG, Opus, M4A, AAC, WAV and WebM.
+- **Playlists from folders and songs.** Each playlist plays the music files in one or more folders, with or without their subfolders, single songs, or a mix of both, at its own volume. A playlist of one song plays it on repeat. Supported formats are MP3, FLAC, OGG, Opus, M4A, AAC, WAV and WebM.
 - **Categories that play together.** Next to the music, make categories such as Weather, Surroundings or Creatures. Each plays one of its playlists at a time, in random order and with its own volume, and all of them play at once: tavern music, with light rain and a busy street under it. A background playlist of a single file loops without a gap.
 - **Note buttons and links.** A `minstrel` code block in a note becomes a button that starts a scene, or a playlist in one or more categories. `obsidian://minstrel` links do the same from anywhere, such as a Stream Deck or a launcher.
 - **Crossfades.** When you skip, switch playlists or change scenes, the old sound fades out while the new one fades in, without a dip in between. Pausing and playing fade too. The length is a setting; 0 turns it off.
@@ -34,7 +34,7 @@ Minstrel needs Obsidian 1.4.10 or later. It's built mainly for desktop. It shoul
 In **Settings → Minstrel**:
 
 - **Categories** lists each category with its volume and its playlists. You start with Music and Ambience; **Add category** makes another one, and the pencil and trash icons next to a category rename and remove it. Music can be renamed but not removed. Removing a category removes its playlists, but never the music files.
-- **Add playlist** creates a playlist in a category. Start typing a folder name and pick it from the suggestions; **Add another folder** combines several folders into one playlist. **Include subfolders** and **Volume** (relative to its category's volume, to even out loud playlists) are per playlist. The editor tells you how many music files the folders have.
+- **Add playlist** creates a playlist in a category. Start typing the name of a folder or song and pick it from the suggestions, where folders come first; **Add another folder or song** combines several into one playlist. A new playlist of one song is named after the song, unless you name it yourself. **Include subfolders** and **Volume** (relative to its category's volume, to even out loud playlists) are per playlist. The editor tells you how many music files the playlist has. When a folder or song of a playlist is deleted from the vault, the settings show a warning next to it.
 - **Add from folder** fills a category in one go: pick a folder such as `Audio/Weather`, and every subfolder with music in it (`Rain`, `Wind`...) becomes a playlist. **Add category** can do the same right away.
 - Each playlist has buttons to play, edit, move to another category and remove it.
 - **Scenes** lists your scenes, to play, edit, add or remove them.
@@ -132,7 +132,7 @@ How the code is organized:
 | Path | What it does |
 | --- | --- |
 | `main.ts` | Plugin entry point. Loads settings and wires the parts together. |
-| `src/Library/` | Indexes playlist folders and caches song metadata in `metadata-cache.json`. |
+| `src/Library/` | Indexes the songs of playlists and caches song metadata in `metadata-cache.json`. |
 | `src/Player/` | The audio player, its decks (one per sound while two overlap), the shuffle queue and volume fades. |
 | `src/Mixer/` | Plays all categories together. Each has a channel: one library and one player. |
 | `src/MediaSession/` | Media keys and the system media overlay. |
@@ -143,10 +143,10 @@ How the code is organized:
 | `src/PlaylistPicker/` | The search that the "Switch" commands open. |
 | `src/Settings/` | The settings tab, what its buttons change (`edits.ts`), settings defaults and migrations from older versions. |
 | `src/CategoryModal/`, `src/EditPlaylistModal/`, `src/EditSceneModal/` | The windows to add or edit categories, playlists and scenes. |
-| `src/Categories.ts`, `src/Playlists.ts` | Helpers for finding categories, playlists and their folders. |
+| `src/Categories.ts`, `src/Playlists.ts` | Helpers for finding categories, playlists and what they play. |
 | `src/SongList/` | The song list view (React). |
 | `src/React/` | What the React views share: access to the plugin and its stores, and icons. |
-| `src/Utils/` | Shared helpers: music file lookup, paths, the `Store` that shares state with the views, setting controls, and the few private Obsidian APIs the plugin uses (`obsidianInternals.ts`). |
+| `src/Utils/` | Shared helpers: music file lookup, the folders and songs of playlists (`sources.ts`), paths, the `Store` that shares state with the views, setting controls, and the few private Obsidian APIs the plugin uses (`obsidianInternals.ts`). |
 | `test/` | Unit tests. |
 
 When the shape of the saved settings changes, bump `SETTINGS_VERSION` in `src/Settings/settingsData.ts` and add a step to `migrateSettings()`, with a test.

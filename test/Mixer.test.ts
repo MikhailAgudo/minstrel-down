@@ -430,4 +430,32 @@ describe("changes in the settings", () => {
 				.map(({ fullPath }) => fullPath)
 		).toEqual(["windy/song.mp3", "gusts/song.mp3"]);
 	});
+
+	it("plays a single song, looping in the background and repeating in the music", async () => {
+		const { mixer, settings, plugin, audio } = await makeMixer();
+		await addPlaylists(plugin, [
+			{ ...createPlaylist("thunder", "Thunder", [], "weather"), songs: ["sky/thunder.mp3"] },
+			{ ...createPlaylist("theme", "Theme"), songs: ["themes/hero.mp3"] },
+		]);
+		mixer.get("weather")?.select("thunder");
+		mixer.music.select("theme");
+		await wait();
+		expect(audio("weather").src).toBe("sky/thunder.mp3");
+		expect(audio("weather").loop).toBe(true);
+		expect(audio("music").src).toBe("themes/hero.mp3");
+		audio("music").dispatchEvent(new Event("ended"));
+		await wait();
+		expect(audio("music").src).toBe("themes/hero.mp3");
+		expect(audio("music").paused).toBe(false);
+
+		// Adding a song to the playlist that's playing
+		await savePlaylist(plugin, {
+			...settings.playlists.filter(({ id }) => id === "thunder")[0],
+			songs: ["sky/thunder.mp3", "sky/hail.mp3"],
+		});
+		await wait();
+		expect(audio("weather").src).toBe("sky/thunder.mp3");
+		expect(audio("weather").loop).toBe(false);
+		expect(mixer.get("weather")?.library.tracks.get()).toHaveLength(2);
+	});
 });

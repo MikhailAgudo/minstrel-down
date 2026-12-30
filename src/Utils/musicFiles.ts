@@ -32,6 +32,12 @@ export function isMusicFile(file: TAbstractFile): file is TFile {
 	return file instanceof TFile && isMusicPath(file.path);
 }
 
+/** Finds a song by its path. Undefined when there's no such file, or when it isn't a music file. */
+export function findSong(app: App, path: string): TFile | undefined {
+	const file = app.vault.getAbstractFileByPath(path);
+	return file && isMusicFile(file) ? file : undefined;
+}
+
 /** The file name without its extension: the title of songs that don't have one in their tags */
 function getBaseName(fileName: string): string {
 	return fileName.replace(/\.[^.]+$/, "");
@@ -65,6 +71,10 @@ export function moveSong(
 /** Orders paths like a file explorer does, with "2 - Inn" before "10 - Battle" */
 const pathCollator = new Intl.Collator(undefined, { numeric: true });
 
+export function comparePaths(a: string, b: string): number {
+	return pathCollator.compare(a, b);
+}
+
 /**
  * The music files in a vault folder ("/" is the whole vault), optionally including its subfolders.
  * Sorted by path: the vault itself lists files in no particular order, with new files last.
@@ -97,22 +107,5 @@ export function getMusicFilesInFolder(
 	};
 
 	traverse(folder);
-	return files.sort((a, b) => pathCollator.compare(a.path, b.path));
-}
-
-/**
- * The music files of several folders, each file once even when folders overlap.
- */
-export function getMusicFilesInFolders(
-	app: App,
-	folderPaths: string[],
-	includeSubfolders = true
-): TFile[] {
-	const files = new Map<string, TFile>();
-	folderPaths.forEach((folderPath) => {
-		getMusicFilesInFolder(app, folderPath, includeSubfolders).forEach((file) =>
-			files.set(file.path, file)
-		);
-	});
-	return Array.from(files.values());
+	return files.sort((a, b) => comparePaths(a.path, b.path));
 }

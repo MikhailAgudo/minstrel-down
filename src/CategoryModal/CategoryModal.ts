@@ -1,7 +1,7 @@
 import { App, ButtonComponent, Modal, Setting } from "obsidian";
 import { Playlist } from "src/Types/Interfaces";
-import { FolderSuggest } from "src/Utils/FolderSuggest";
 import { SubfolderScan, folderExists, scanSubfolders } from "src/Utils/folders";
+import { SourceSuggest } from "src/Utils/SourceSuggest";
 
 /** What the user entered. `subfolders` is empty when no folder was asked for or given. */
 export interface CategoryModalResult {
@@ -104,7 +104,9 @@ export default class CategoryModal extends Modal {
 					this.scan = this.scanFolder();
 					this.updateValidation();
 				});
-				new FolderSuggest(this.app, component.inputEl);
+				new SourceSuggest(this.app, component.inputEl, {
+					includeSongs: false,
+				});
 				if (focus) {
 					window.setTimeout(() => component.inputEl.focus(), 0);
 				}
